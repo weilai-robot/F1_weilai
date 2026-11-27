@@ -36,40 +36,52 @@ EncosSlave::~EncosSlave() {
 }
 
 bool EncosSlave::Init() {
-  // EasyCAT advertises a PDO larger than the 86B struct (e.g. 240B); only the
-  // first sizeof(EncosSlavePacket) bytes are meaningful. Require the PDO to be at
-  // least as large as the struct; the surplus is ignored (see Pull/Push below).
-  if (send_size_ < sizeof(EncosSlavePacket)) {
-    LOG_ERROR("EncosSlave %s send_size too small: %u < %lu", name_.c_str(), send_size_,
-              sizeof(EncosSlavePacket));
+  // Two supported board image layouts (decided from the reported PDO size):
+  //  - HEADERLESS (v1.1.1 firmware): image = 6xMotor_Msg directly, exactly 84B.
+  //  - HEADER (legacy firmware / vendor demo): image = 2B header + 6xMotor_Msg,
+  //    size >= 86B; only the first sizeof(EncosSlavePacket) bytes are meaningful,
+  //    the surplus is ignored (see Pull/Push below).
+  // Anything else (e.g. a transient 85B from a config-read glitch) is rejected.
+  if (send_size_ == kEncosImageHeaderless && recv_size_ == kEncosImageHeaderless) {
+    image_layout_ = ImageLayout::kHeaderless;
+    LOG_INFO("EncosSlave %s headerless image: send/recv 84B (6 slots, no header) - v1.1.1 layout.",
+             name_.c_str());
+  } else if (send_size_ >= kEncosImageHeaderMin && recv_size_ >= kEncosImageHeaderMin) {
+    image_layout_ = ImageLayout::kHeader;
+    LOG_INFO("EncosSlave %s header image: send %u recv %u (use %lu). Surplus bytes ignored.",
+             name_.c_str(), send_size_, recv_size_, sizeof(EncosSlavePacket));
+  } else {
+    LOG_ERROR("EncosSlave %s unsupported image size: send %u recv %u (expect both == %u headerless "
+              "or both >= %u header).",
+              name_.c_str(), send_size_, recv_size_, kEncosImageHeaderless, kEncosImageHeaderMin);
     return false;
-  }
-  if (recv_size_ < sizeof(EncosSlavePacket)) {
-    LOG_ERROR("EncosSlave %s recv_size too small: %u < %lu", name_.c_str(), recv_size_,
-              sizeof(EncosSlavePacket));
-    return false;
-  }
-  if (send_size_ != sizeof(EncosSlavePacket) || recv_size_ != sizeof(EncosSlavePacket)) {
-    LOG_INFO("EncosSlave %s PDO larger than struct: send %u (use %lu), recv %u (use %lu). "
-             "Surplus bytes ignored.", name_.c_str(), send_size_, sizeof(EncosSlavePacket),
-             recv_size_, sizeof(EncosSlavePacket));
   }
   return true;
 }
 
 void EncosSlave::PullSendData(uint8_t* buf, uint16_t len) {
   std::lock_guard<std::mutex> lock(send_mtx_);
-  uint16_t n = sizeof(EncosSlavePacket);
-  if (len < n) n = len;
   const uint8_t* src = reinterpret_cast<const uint8_t*>(&send_buf_);
+  uint16_t n = sizeof(EncosSlavePacket);
+  if (image_layout_ == ImageLayout::kHeaderless) {
+    // Image has no 2B header: motor slots start at image byte 0, struct byte 2.
+    src = reinterpret_cast<const uint8_t*>(&send_buf_.motor[0]);
+    n = kEncosImageHeaderless;
+  }
+  if (len < n) n = len;
   std::copy(src, src + n, buf);
 }
 
 void EncosSlave::PushRecvData(const uint8_t* buf, uint16_t len) {
   std::lock_guard<std::mutex> lock(recv_mtx_);
-  uint16_t n = sizeof(EncosSlavePacket);
-  if (len < n) n = len;
   uint8_t* dst = reinterpret_cast<uint8_t*>(&recv_buf_);
+  uint16_t n = sizeof(EncosSlavePacket);
+  if (image_layout_ == ImageLayout::kHeaderless) {
+    // Mirror of PullSendData: image slots land at struct byte 2 (&recv_buf_.motor[0]).
+    dst = reinterpret_cast<uint8_t*>(&recv_buf_.motor[0]);
+    n = kEncosImageHeaderless;
+  }
+  if (len < n) n = len;
   std::copy(buf, buf + n, dst);
 }
 

@@ -22,6 +22,19 @@ static constexpr uint8_t kEncosMaxMotorNum = 6;
 static constexpr uint8_t kEncosCan1MotorNum = 3;  // motor[0..2] -> CAN1
 static constexpr uint8_t kEncosCan2MotorNum = 3;  // motor[3..5] -> CAN2
 
+// Board PDO image layouts (captured 2026-11-27, see doc/ethercat_slave_info.md):
+//  - HEADER    : legacy firmware / vendor demo. Image = 2B header (motor_num,
+//                can_ide) + 6xMotor_Msg; size >= 86B, only the first 86B meaningful.
+//  - HEADERLESS: v1.1.1 firmware. Image = 6xMotor_Msg directly, exactly 84B;
+//                the 2B header is no longer mapped in 0x1600/0x1A00 (66 entries).
+static constexpr uint16_t kEncosImageHeaderless = 84;  // exact size for HEADERLESS
+static constexpr uint16_t kEncosImageHeaderMin = 86;   // minimum size for HEADER
+
+enum class ImageLayout {
+  kHeader,     // struct[0..85] <-> image[0..] 1:1 (header at image bytes 0-1)
+  kHeaderless, // struct[2..85] (motor slots) <-> image[0..83]
+};
+
 #pragma pack(1)
 
 struct Motor_Msg {
@@ -88,9 +101,10 @@ class EncosSlave : public SlaveBase {
   virtual uint8_t* GetSendBuf() override { return (uint8_t*)&send_buf_; }
   virtual uint8_t* GetRecvBuf() override { return (uint8_t*)&recv_buf_; }
 
-  // The EasyCAT board advertises a larger PDO (e.g. 240B) but only the first
-  // sizeof(EncosSlavePacket)=86B are meaningful. Cap process-data copies to the
-  // struct size to avoid overreading send_buf_/overwriting recv_buf_.
+  // Image layout depends on board firmware: HEADER copies struct[0..85] into the
+  // first 86B of the image; HEADERLESS (v1.1.1, 84B) copies only the motor slots
+  // struct[2..85] <-> image[0..83] (offset by the absent 2B header). Mode is
+  // decided in Init() from the reported PDO size; see kEncosImage* constants.
   virtual void PullSendData(uint8_t* buf, uint16_t len) override;
   virtual void PushRecvData(const uint8_t* buf, uint16_t len) override;
 
@@ -100,6 +114,7 @@ class EncosSlave : public SlaveBase {
   std::unordered_map<std::string, Actuator*> actuator_map_;
   std::array<Actuator*, kEncosMaxMotorNum> passage_slots_{};  // index 0..5 <-> passage 1..6
 
+  ImageLayout image_layout_ = ImageLayout::kHeader;
   EncosSlavePacket send_buf_;
   EncosSlavePacket recv_buf_;
 };
