@@ -115,6 +115,10 @@ class EncosSlave : public SlaveBase {
   std::array<Actuator*, kEncosMaxMotorNum> passage_slots_{};  // index 0..5 <-> passage 1..6
 
   ImageLayout image_layout_ = ImageLayout::kHeader;
+  // v1.1.1 RX demux: CAN id -> struct motor slot index. The board delivers each
+  // newly-activated motor's responses to the next free slot on its CAN port
+  // (activation order), so PushRecvData routes frames by id instead of position.
+  std::unordered_map<uint32_t, uint8_t> rx_id_map_;
   EncosSlavePacket send_buf_;
   EncosSlavePacket recv_buf_;
 };
