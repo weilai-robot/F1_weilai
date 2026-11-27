@@ -352,7 +352,7 @@ transmission:                               # 传动层配置
     type: SimpleTransmission
     joint: left_knee_pitch_joint
     actuator: left_knee_pitch_actuator
-    direction: -1.0
+    direction: 1.0
 
   - name: left_ankle_parallel_trans
     type: LeftAnkleParallelTransmission
@@ -386,7 +386,7 @@ transmission:                               # 传动层配置
     type: SimpleTransmission
     joint: right_knee_pitch_joint
     actuator: right_knee_pitch_actuator
-    direction: 1.0
+    direction: -1.0
 
   - name: right_ankle_parallel_trans              # 传动索引名称
     type: RightAnkleParallelTransmission          # 传动类型：脚踝关节并联传动

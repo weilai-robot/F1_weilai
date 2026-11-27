@@ -22,6 +22,36 @@ using namespace std::chrono_literals;
 
 namespace ethercat_manager {
 
+static void ALStateToName(uint16_t state, char *buf, size_t size) {
+  const char *base = "UNKNOWN";
+  switch (state & 0x0F) {
+    case EC_STATE_NONE: base = "NONE"; break;
+    case EC_STATE_INIT: base = "INIT"; break;
+    case EC_STATE_PRE_OP: base = "PRE_OP"; break;
+    case EC_STATE_BOOT: base = "BOOT"; break;
+    case EC_STATE_SAFE_OP: base = "SAFE_OP"; break;
+    case EC_STATE_OPERATIONAL: base = "OPERATIONAL"; break;
+    default: break;
+  }
+  if (state & EC_STATE_ERROR) {
+    snprintf(buf, size, "%s+ERROR", base);
+  } else {
+    snprintf(buf, size, "%s", base);
+  }
+}
+
+void EthercatManager::PrintSlaveStatus(const char *tag) {
+  LOG_INFO("---- Slave AL status [%s] ----", tag);
+  for (int32_t id = 1; id <= ec_slavecount; ++id) {
+    char state_name[32] = {0};
+    ALStateToName(ec_slave[id].state, state_name, sizeof(state_name));
+    LOG_INFO("  slave[%d] '%s' state=0x%2.2x(%s) ALstatuscode=0x%4.4x (%s)%s", id,
+             ec_slave[id].name, ec_slave[id].state, state_name,
+             ec_slave[id].ALstatuscode, ec_ALstatuscode2string(ec_slave[id].ALstatuscode),
+             ec_slave[id].islost ? " [LOST]" : "");
+  }
+}
+
 EthercatManager::EthercatManager() { memset(io_map_, 0, IO_MAP_SIZE); }
 
 EthercatManager::~EthercatManager() { Stop(); }
@@ -103,6 +133,7 @@ bool EthercatManager::InitMaster() {
   } else {
     LOG_INFO("%d slaves found and configured", ec_slavecount);
   }
+  PrintSlaveStatus("after ec_config_init");
 
   // Disable SDO Complete Access before ec_config_map reads the PDO assignment.
   // Slaves that report ECT_COEDET_SDOCA but don't correctly support CA (e.g. the
@@ -124,12 +155,16 @@ bool EthercatManager::InitMaster() {
   LOG_DEBUG("All %lu registered slaves matched, Enter Pre-OP state", nodes_map_.size());
   for (const auto& [id, node] : nodes_map_) {
     if (ec_statecheck(id, EC_STATE_PRE_OP, EC_TIMEOUTSTATE * 4) != EC_STATE_PRE_OP) {
-      LOG_ERROR("Slave %s (%d) set EC_STATE_PRE_OP failed.", node->GetName().c_str(), id);
+      LOG_ERROR("Slave %s (%d) set EC_STATE_PRE_OP failed. State=0x%2.2x ALstatuscode=0x%4.4x : %s",
+                node->GetName().c_str(), id, ec_slave[id].state,
+                ec_slave[id].ALstatuscode, ec_ALstatuscode2string(ec_slave[id].ALstatuscode));
+      PrintSlaveStatus("enter PRE_OP failed");
       return false;
     }
   }
   std::this_thread::sleep_for(100ms);
   UpdateSlaveState(EC_STATE_PRE_OP);
+  PrintSlaveStatus("all slaves in PRE_OP");
 
   // PDO Configuration is invoked here
   int32_t iosize = ec_config_map(io_map_);
@@ -179,6 +214,7 @@ bool EthercatManager::InitMaster() {
   }
   std::this_thread::sleep_for(100ms);
   UpdateSlaveState(EC_STATE_SAFE_OP);
+  PrintSlaveStatus("all slaves in SAFE_OP");
 
   // all config done, ready to enter OP mode
   LOG_DEBUG("Request operational state for all slaves");
@@ -206,11 +242,15 @@ bool EthercatManager::InitMaster() {
         op_state = false;
       }
     }
+    if (!op_state && ((chk % 40) == 0)) {
+      PrintSlaveStatus("waiting OPERATIONAL");
+    }
   } while (chk-- && !op_state && is_running_);
 
   if (!op_state) {
     LOG_ERROR("Not all slaves reached operational state.");
     ec_readstate();
+    PrintSlaveStatus("enter OPERATIONAL failed");
     for (const auto& [id, node] : nodes_map_) {
       if (ec_slave[id].state != EC_STATE_OPERATIONAL) {
         LOG_ERROR("Slave %s (%d) State=0x%2.2x StatusCode=0x%4.4x : %s", node->GetName().c_str(),
@@ -223,6 +263,7 @@ bool EthercatManager::InitMaster() {
   //
   LOG_INFO("Operational state reached for all slaves.");
   UpdateSlaveState(EC_STATE_OPERATIONAL);
+  PrintSlaveStatus("all slaves OPERATIONAL");
   return true;
 }
 
@@ -413,18 +454,23 @@ void EthercatManager::ErrorHandler() {
       LOG_WARN("wkc < expected_wkc , wkc: %d, expected_wkc: %d", current_wkc_, expected_wkc_);
       ec_group[0].docheckstate = FALSE;
       ec_readstate();
+      PrintSlaveStatus("wkc error check");
       for (const auto& [id, node] : nodes_map_) {
         if (!is_running_) break;
         if ((ec_slave[id].group == 0) && (ec_slave[id].state != EC_STATE_OPERATIONAL)) {
           ec_group[0].docheckstate = TRUE;
           if (ec_slave[id].state == EC_STATE_SAFE_OP + EC_STATE_ERROR) {
-            LOG_ERROR("ERROR : node %s (%d) is in SAFE_OP + ERROR, attempting ack.",
-                      node->GetName().c_str(), id);
+            LOG_ERROR("ERROR : node %s (%d) is in SAFE_OP + ERROR, attempting ack. "
+                      "ALstatuscode=0x%4.4x : %s",
+                      node->GetName().c_str(), id, ec_slave[id].ALstatuscode,
+                      ec_ALstatuscode2string(ec_slave[id].ALstatuscode));
             ec_slave[id].state = EC_STATE_SAFE_OP + EC_STATE_ACK;
             ec_writestate(id);
           } else if (ec_slave[id].state == EC_STATE_SAFE_OP) {
-            LOG_ERROR("ERROR : node %s (%d) is in SAFE_OP, change to OPERATIONAL.",
-                      node->GetName().c_str(), id);
+            LOG_ERROR("ERROR : node %s (%d) is in SAFE_OP, change to OPERATIONAL. "
+                      "ALstatuscode=0x%4.4x : %s",
+                      node->GetName().c_str(), id, ec_slave[id].ALstatuscode,
+                      ec_ALstatuscode2string(ec_slave[id].ALstatuscode));
             ec_slave[id].state = EC_STATE_OPERATIONAL;
             ec_writestate(id);
           } else if (ec_slave[id].state > EC_STATE_NONE) {
