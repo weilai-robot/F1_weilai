@@ -73,7 +73,7 @@ void RLController::Init(const YAML::Node& cfg_node) {
   loop_count_ = 0;
   low_pass_filters_.clear();
   for (size_t i = 0; i < onnx_conf_.actions_size; ++i) {
-    low_pass_filters_.emplace_back(100, 0.001);
+    low_pass_filters_.emplace_back(lpf_conf_.wc, lpf_conf_.ts);
   }
   propri_.joint_pos.resize(onnx_conf_.actions_size);
   propri_.joint_vel.resize(onnx_conf_.actions_size);
@@ -238,13 +238,13 @@ void RLController::ComputeObservation() {
     }
 
     // Set last_actions_ to 0
+    last_actions_.setZero();
     for (int ii = 5 + onnx_conf_.actions_size * 2; ii < 5 + onnx_conf_.actions_size * 3; ++ii) {
       propri_obs(ii, 0) = 0.0;
     }
-  
-    for (int ii = 0; ii < onnx_conf_.num_hist; ++ii) {
-      propri_history_buffer_.segment(ii * onnx_conf_.observations_size, onnx_conf_.observations_size) = propri_obs.cast<float>();
-    }
+
+    // r31: 进入/重入策略时清零历史(与训练 reset 一致)，下面只追加一帧新观测
+    propri_history_buffer_.setZero();
     is_first_frame_ = false;
   }
 

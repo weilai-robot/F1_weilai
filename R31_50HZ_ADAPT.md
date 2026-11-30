@@ -1,6 +1,6 @@
 # r31 50 Hz rl_walk_leg 适配记录（F1_X1method_50hz）
 
-目标模型：`TASK_20261130_134` `model_5000.pt`（r31 = r20_4000 + r21 w60→w30）。
+目标模型：`TASK_20261130_134` `model_5000.pt`（r31 = r20_4000 + r21 w60→w30 + 前置 r27 衰减）。
 权重 SHA-256：`a59eac980d64c9afb17b871702b55dfe15b5670de340713f4ebd4bc4f91647f7`。
 
 ## 已完成
@@ -9,23 +9,21 @@
 |---|---|
 | ONNX 导出 | `src/module/control_module/policy/rl_walk_leg_r31_50hz.onnx`，输入 `float32[1,3102]`、输出 `float32[1,12]`，`ActorCriticF1Equivariant.act_inference()` 整体入图（含镜像观测+镜像动作还原取平均） |
 | ONNX SHA-256 | `db112999420e54dc27ba71e6d34e25604e32dcd6096053c93ce893aafcccef98` |
-| ONNX vs PyTorch | 本机 ONNX Runtime 1.23.2，32 组随机输入 **max abs err = 1.43e-6**（静态 batch=1） |
+| ONNX vs PyTorch | 本机 ONNX Runtime 1.23.2，32 组随机输入（含零历史）**max abs err = 1.43e-6**（静态 batch=1） |
 | 策略周期 | `rl_walk_leg.walk_step_conf.decimation 10 → 20`（1000Hz 底下每 20ms 推理一次 = 50 Hz） |
-| 默认站姿 | `rl_walk_leg.init_state → [-0.28649936, 0, 0, 0.49, -0.20350064, 0]`（左右腿同值，取自 `robot_contract.json` default_joint_angles） |
-| 观测布局 | 47 维顺序/缩放与训练一致：sin/cos、vx/vy/wz、关节位置偏差、关节速度、上一动作、机身角速度、机身欧拉角；`obs_scales` 与 `f1_config.py:363-368` 完全一致（lin_vel 2 / ang_vel 1 / dof_pos 1 / dof_vel 0.05 / quat 1）。历史 66 帧=3102，与 ONNX 输入一致。 |
-| 相位 | 改为按策略步累计 `phase_time_ += 0.001*decimation`（20ms/步）/ cycle_time 0.7，站立(cmd_norm≤threshold)清零；`RestartController` 重置 phase_time_。 |
-| 滤波开关 | `rl_walk_leg.lpf_conf.enabled: false`（r31 无滤波训练）。代码缺该字段时默认 true 保持旧行为；`enabled=false` 时串联关节直通目标位置、并联踝直通目标力矩。 |
+| 默认站姿 | `rl_walk_leg.init_state → [-0.28649936, 0, 0, 0.49, -0.20350064, 0]`（左右同值，取自 `robot_contract.json`） |
+| 训练 PD | `rl_walk_leg.stiffness → [65,88,100,81,40,100]`、`damping → [6.5,6.5,13,6.5,1.5,5.5]`（左右各一遍；来自 `F1Stage1NoFilter50HzCfg.control` ← `stage1_50hz_no_filter.json` kp/kd）。A8116 `kd_max=5`，髋 yaw Kd=13 会在驱动侧被裁到 5。 |
+| 观测布局 | 47 维顺序/缩放与训练一致（lin_vel 2 / ang_vel 1 / dof_pos 1 / dof_vel 0.05 / quat 1）；66 帧=3102 与 ONNX 输入一致 |
+| 历史/上一动作 | 进入/重入时 `last_actions_.setZero()` + `propri_history_buffer_.setZero()`，随后只追加一帧新观测（与训练 `f1_env.py:561-565` reset 语义一致） |
+| 相位 | 按策略步累计 `phase_time_ += 0.001*decimation`（20ms/步）/ 0.7s 周期；站立(cmd_norm≤threshold)清零；`RestartController` 重置。控制器每配置独立实例，相位/历史不串到 `rl_walk_leg_shoulder`。 |
+| 滤波开关/参数 | `lpf_conf.enabled:false`（缺字段默认 true 保旧行为）。`enabled=true` 时用 YAML 的 `wc`、`ts` 构造滤波器（`emplace_back(wc, ts)`，原为硬编码 100/0.001）；`enabled=false` 串联直通位置、并联踝直通力矩。 |
 
-## 待确认 / 阻塞
+## 待验收（服务器/真机，阻塞于本机无工具链）
 
-1. **PD 用哪组（需 owner 决定，未改）**：
-   - 训练 env PD（`f1_config.py:139-142`）：Kp [30,40,35,100,35,35]，Kd [3,3,4,8,1.5,1.5]
-   - `stage1_50hz_no_filter.json` 顶层 kp/kd：Kp [65,88,100,81,40,100]，Kd [6.5,6.5,13,6.5,1.5,5.5]
-   - deploy yaml 现状：Kp [30,40,35,100,35,35]，Kd [3,3,4,10,.5,.5]
-   - A8116 `kd_max=5`（`common_type.h:136`）→ 若用 json 那组，髋 yaw Kd=13 必被驱动限幅裁到 5。
-2. **构建与行为验收**：需服务器（ROS2/AimRT 依赖）。本机无完整工具链，C++ 改动未编译。待服务器上：
-   - `rl_walk_leg_r31_50hz.onnx` 用部署端 ORT **1.19.2** 再跑一次 PyTorch 对齐；
-   - 逐帧核对 C++ 拼出的 3102 观测（关节顺序、指令符号、历史首帧）；
-   - 20 周期/次推理的耗时与超周期；`stand→walk_leg`、停走再起步、退出再进入的首帧与过渡；
-   - 同一输入对照滤波开关两条输出路径（串联位置、并联踝力矩）。
-3. 真机关节方向、实际控制周期、站立切换与滤波效果：真机可用后验收。
+- 服务器 C++ 构建（ROS2/AimRT 依赖）；本机未编译。
+- 部署端 ORT **1.19.2** 对 PyTorch 再复验一次 ONNX。
+- 逐帧核对 C++ 拼出的 3102 观测（关节顺序、指令符号、历史首帧=零+一帧）。
+- 验证 1000Hz×decimation20 → 每 20ms 推理一次；起步、停后再走、退出后重入。
+- 同一输入对照 `lpf_conf.enabled` 两种状态：分别记录串联关节目标位置、并联踝目标力矩。
+- `pd_stand → rl_walk_leg` 回放：记录控制模块最终发布的关节目标与踝力矩（重点左髋 pitch：旧站姿 +0.4 → r31 −0.2865，约 0.6865 rad 差），首帧跳变则在命令交接处插值；策略内部始终用 r31 默认角。
+- 真机：关节方向、实际控制周期、站姿切换、滤波效果。
