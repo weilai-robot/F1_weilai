@@ -37,14 +37,11 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
         subs_.push_back(core_.GetChannelHandle().GetSubscriber(trigger_topic));
         bool ret = aimrt::channel::Subscribe<std_msgs::msg::Float32>(subs_.back(),
           [this, trigger_topic](const std::shared_ptr<const std_msgs::msg::Float32>& msg) {
-            if (Throttler(high_resolution_clock::now(), last_trigger_time_, milliseconds(1000)) && state_machine_.OnEvent(trigger_topic)) {
-              auto now_state = state_machine_.GetCurrentState();
-              auto controller_names = state_machine_.GetCurrentControllerNames();
-              for (auto name : controller_names) {
-                // printf("RestartController: %s\n", name.c_str());
-                controller_map_[name]->RestartController();
-              }
-              AIMRT_INFO("Trigger event: [{}] -> {}", trigger_topic, now_state);
+            // 回调线程只提交切换请求(带 1s 节流)；状态机切换/控制器复位改在控制线程执行，避免数据竞争
+            if (Throttler(high_resolution_clock::now(), last_trigger_time_, milliseconds(1000))) {
+              std::lock_guard<std::mutex> lock(pending_mutex_);
+              pending_events_.push_back(trigger_topic);
+              pending_switch_ = true;
             }
           });
         AIMRT_CHECK_ERROR_THROW(ret, "Subscribe failed.");
@@ -175,6 +172,24 @@ bool ControlModule::MainLoop() {
     while (run_flag_) {
       next_iteration_time += period;
       std::this_thread::sleep_until(next_iteration_time);
+
+      // 控制线程内应用切换请求：同周期完成状态切换 + 控制器复位，随后 Update 走首帧强制推理
+      if (pending_switch_.exchange(false)) {
+        std::vector<std::string> events;
+        {
+          std::lock_guard<std::mutex> lock(pending_mutex_);
+          events.swap(pending_events_);
+        }
+        for (const auto& ev : events) {
+          if (state_machine_.OnEvent(ev)) {
+            auto names = state_machine_.GetCurrentControllerNames();
+            for (const auto& n : names) {
+              controller_map_[n]->RestartController();
+            }
+            AIMRT_INFO("Trigger event: [{}] -> {}", ev, state_machine_.GetCurrentState());
+          }
+        }
+      }
 
       auto controller_names = state_machine_.GetCurrentControllerNames();
       for (const auto& name : controller_names) {

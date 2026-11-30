@@ -16,13 +16,14 @@
 | 观测布局 | 47 维顺序/缩放与训练一致（lin_vel 2 / ang_vel 1 / dof_pos 1 / dof_vel 0.05 / quat 1）；66 帧=3102 与 ONNX 输入一致 |
 | 历史/上一动作 | 仅在 `r31_mode: true` 时：进入/重入 `last_actions_.setZero()` + `propri_history_buffer_.setZero()`，只追加一帧（与训练 `f1_env.py:561-565` 一致）；旧策略(如 `rl_walk_leg_shoulder`，`r31_mode` 缺省 false)仍走原"填满历史"逻辑。 |
 | 相位 | 仅 `r31_mode: true` 时按策略步累计 `phase_time_ += 0.001*decimation`（20ms/步）/ 0.7s 周期，站立清零；旧策略沿用墙钟相位。控制器每配置独立实例，不串到 `rl_walk_leg_shoulder`。 |
-| 重入首周期 | `RestartController()` 置 `force_infer_`；`Update()` 若 `force_infer_` 先做一次观测初始化+推理（用新动作生成命令），再回到 `decimation` 节拍（`loop_count_=1`），避免重入后先用旧动作。 |
+| 重入首周期 | `RestartController()` 置 `force_infer_`；`Update()` 首拍强制观测初始化+推理并把 `loop_count_=0` 作为新节拍起点，之后在 `decimation` 整数倍推理（**0/20/40…**，间隔=20 个底层周期），避免重入先用旧动作、也修正了旧版差一拍。 |
+| 切换线程安全 | 触发器**回调线程只提交请求**（`pending_events_` + `pending_switch_`，1s 节流），**状态机切换 + 控制器复位在控制线程同周期完成**，随后 `Update` 走首帧强制推理再发布命令；避免回调与控制循环对 `state_machine_`/`force_infer_`/`phase_time_` 的数据竞争。 |
 | 滤波开关/参数 | `lpf_conf.enabled:false`（缺字段默认 true 保旧行为）。`enabled=true` 时用 YAML 的 `wc`、`ts` 构造滤波器（`emplace_back(wc, ts)`，原为硬编码 100/0.001）；`enabled=false` 串联直通位置、并联踝直通力矩。 |
 
 ## 待验收（服务器/真机）
 
 - 部署端 ORT **1.19.2** 对 PyTorch 复验：**已完成**，16 组固定输入 **max abs err = 4.768e-07**（服务器 F1 env python onnxruntime 1.19.2）。
-- 服务器 C++ 构建：**阻塞**——服务器有 cmake 4.3.1、ninja(F1 env)、归档 libonnxruntime.so.1.19.2，但**缺 ROS2 与 AimRT**；本机无工具链，未编译。
+- 服务器 C++ 构建：**阻塞**——服务器有 cmake 4.3.1、ninja(F1 env)、归档 libonnxruntime.so.1.19.2，但**缺 ROS2 与 AimRT**；本机无工具链，未编译。离线观测核对工具（复用部署 C++ `ComputeObservation`）依赖同一构建，待补依赖后喂固定关节/IMU 输入、对照训练观测，覆盖首帧历史、停走再起步、重入节拍。
 - 逐帧核对 C++ 拼出的 3102 观测（关节顺序、指令符号、历史首帧=零+一帧）。
 - 验证 1000Hz×decimation20 → 每 20ms 推理一次；起步、停后再走、退出后重入（重入首周期已强制先推理）。
 - 同一输入对照 `lpf_conf.enabled` 两种状态：分别记录串联关节目标位置、并联踝目标力矩。

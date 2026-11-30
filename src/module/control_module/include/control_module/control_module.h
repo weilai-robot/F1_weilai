@@ -3,6 +3,10 @@
 #include <chrono>
 #include <memory>
 #include <set>
+#include <atomic>
+#include <mutex>
+#include <string>
+#include <vector>
 #include "aimrt_module_cpp_interface/module_base.h"
 #include "control_module/pd_controller.h"
 #include "control_module/rl_controller.h"
@@ -47,6 +51,10 @@ class ControlModule : public aimrt::ModuleBase {
   int32_t bind_cpu_{};     // rl_control_pub_thread 绑核
   std::atomic_bool run_flag_{true};
   time_point<high_resolution_clock> last_trigger_time_;
+  // 触发器回调只提交"切换请求"；状态机切换+控制器复位在控制线程内完成，避免与控制循环数据竞争
+  std::mutex pending_mutex_;
+  std::vector<std::string> pending_events_;
+  std::atomic_bool pending_switch_{false};
 };
 
 }  // namespace xyber_x1_infer::rl_control_module

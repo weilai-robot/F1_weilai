@@ -92,13 +92,14 @@ void RLController::RestartController() {
 void RLController::Update() {
   UpdateStateEstimation();
   // compute observation & actions
+  // 重入首周期作为新节拍起点(第 0 拍强制推理)；之后在 decimation 整数倍推理(0,20,40...)
+  bool do_infer = false;
   if (force_infer_) {
-    // 重入首周期：先完成观测初始化+一次推理，再回到按 decimation 的节拍
-    ComputeObservation();
-    ComputeActions();
     force_infer_ = false;
-    loop_count_ = 1;
-  } else if (loop_count_ % walk_step_conf_.decimation == 0) {
+    loop_count_ = 0;
+    do_infer = true;
+  }
+  if (do_infer || loop_count_ % walk_step_conf_.decimation == 0) {
     ComputeObservation();
     ComputeActions();
   }
