@@ -31,6 +31,12 @@
 - 逐帧核对 C++ 拼出的 3102 观测（关节顺序、指令符号、历史首帧=零+一帧）：可用已打通构建做离线核对（`XYBER_X1_INFER_SIMULATION=ON` 运行时回放）。
 - 验证 1000Hz×decimation20 → 每 20ms 推理一次；起步、停后再走、退出后重入（重入首周期已强制先推理）。
 - 同一输入对照 `lpf_conf.enabled` 两种状态：分别记录串联关节目标位置、并联踝目标力矩。
-- `pd_stand → rl_walk_leg` 回放（**下一步重点**）：需运行时/sim handles（本次 `SIMULATION=OFF`），记录控制模块最终发布的关节目标与踝力矩（左髋 pitch 旧站姿 +0.4 → r31 −0.2865，约 0.6865 rad），首帧跳变则在命令交接处插值；策略内部始终用 r31 默认角。
-- 真机：关节方向、实际控制周期、站姿切换、滤波效果。
+## 服务器离线回放结果（已完成，SIMULATION=OFF + ControlModule-only 回放 cfg）
+- 启动：`cfg/replay_r31.yaml`（仅 ControlModule，ros2 订阅 `[local,ros2]`），`aimrt_main` 正常，ControlModule Init/Start succeeded。
+- 触发 zero(0.2s)→stand(1.4s)→walk_leg(2.6s)（回调有 1s 节流，故触发间隔 >1s）；采 `/joint_cmd` 14558 行。
+- **推理节拍 = 0.020s**（50Hz，decimation 20）实测确认。
+- **stand→walk 左髋 pitch 跳变**：t≈2.7004(+0.1244) → 2.7103(**−0.2347**)，单步 **Δ≈−0.359 rad**；stiffness 300(pd_stand) → 65(r31 Kp)。→ 交接处需插值过渡。
+- 并联踝力矩路径：walk 时 left_ankle_pitch position/stiffness=0、**effort≈27 N·m**（filter off=直通计算力矩）。
+- 训练 PD 已生效（walk 髋 pitch Kp=65）。
+- 待补：`lpf_conf.enabled` true/false 两路对照（当前测的是 false）。
 - 真机：关节方向、实际控制周期、站姿切换、滤波效果。
