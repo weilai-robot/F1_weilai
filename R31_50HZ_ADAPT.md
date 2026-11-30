@@ -19,12 +19,12 @@
 | 重入首周期 | `RestartController()` 置 `force_infer_`；`Update()` 若 `force_infer_` 先做一次观测初始化+推理（用新动作生成命令），再回到 `decimation` 节拍（`loop_count_=1`），避免重入后先用旧动作。 |
 | 滤波开关/参数 | `lpf_conf.enabled:false`（缺字段默认 true 保旧行为）。`enabled=true` 时用 YAML 的 `wc`、`ts` 构造滤波器（`emplace_back(wc, ts)`，原为硬编码 100/0.001）；`enabled=false` 串联直通位置、并联踝直通力矩。 |
 
-## 待验收（服务器/真机，阻塞于本机无工具链）
+## 待验收（服务器/真机）
 
-- 服务器 C++ 构建（ROS2/AimRT 依赖）；本机未编译。
-- 部署端 ORT **1.19.2** 对 PyTorch 再复验一次 ONNX。
+- 部署端 ORT **1.19.2** 对 PyTorch 复验：**已完成**，16 组固定输入 **max abs err = 4.768e-07**（服务器 F1 env python onnxruntime 1.19.2）。
+- 服务器 C++ 构建：**阻塞**——服务器有 cmake 4.3.1、ninja(F1 env)、归档 libonnxruntime.so.1.19.2，但**缺 ROS2 与 AimRT**；本机无工具链，未编译。
 - 逐帧核对 C++ 拼出的 3102 观测（关节顺序、指令符号、历史首帧=零+一帧）。
-- 验证 1000Hz×decimation20 → 每 20ms 推理一次；起步、停后再走、退出后重入。
+- 验证 1000Hz×decimation20 → 每 20ms 推理一次；起步、停后再走、退出后重入（重入首周期已强制先推理）。
 - 同一输入对照 `lpf_conf.enabled` 两种状态：分别记录串联关节目标位置、并联踝目标力矩。
 - `pd_stand → rl_walk_leg` 回放：记录控制模块最终发布的关节目标与踝力矩（重点左髋 pitch：旧站姿 +0.4 → r31 −0.2865，约 0.6865 rad 差），首帧跳变则在命令交接处插值；策略内部始终用 r31 默认角。
 - 真机：关节方向、实际控制周期、站姿切换、滤波效果。
