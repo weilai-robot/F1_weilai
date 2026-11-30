@@ -37,9 +37,9 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
         subs_.push_back(core_.GetChannelHandle().GetSubscriber(trigger_topic));
         bool ret = aimrt::channel::Subscribe<std_msgs::msg::Float32>(subs_.back(),
           [this, trigger_topic](const std::shared_ptr<const std_msgs::msg::Float32>& msg) {
-            // 回调线程只提交切换请求(带 1s 节流)；状态机切换/控制器复位改在控制线程执行，避免数据竞争
+            // 多个触发订阅共享 last_trigger_time_：节流判断与入队都在 pending_mutex_ 内原子完成
+            std::lock_guard<std::mutex> lock(pending_mutex_);
             if (Throttler(high_resolution_clock::now(), last_trigger_time_, milliseconds(1000))) {
-              std::lock_guard<std::mutex> lock(pending_mutex_);
               pending_events_.push_back(trigger_topic);
               pending_switch_ = true;
             }
