@@ -317,7 +317,7 @@ typedef struct {
 | 模式 | 帧 | 编码 |
 |---|---|---|
 | 0 MIT 零力矩（默认） | 扩展帧 8 B，id=该槽电机 ID | `kp=kd=tor=0`，`pos=vel=量程中点`。以默认量程（POS ±12.5、SPD ±18、TOR ±30）为例字节为 `00 00 00 7F FF 7F F7 FF` |
-| 1 阻尼 | 同上 | `kd=quantize(safe_kd,0..5,9bit)`，其余同零力矩 |
+| 1 阻尼 | 同上 | `kd=quantize(safe_kd,0..20,9bit)`，其余同零力矩 |
 | 2 停发 | 不发帧 | 依赖电机 500 ms 自身超时停转（HW-SPEC-0005 §7） |
 
 量化公式（与主站 `FloatToUint` 一致，截断取整）：`raw = (x - x_min) × (2^n - 1) / (x_max - x_min)`。量程按槽电机型号（OD 0x2012：0=A8116 → TOR ±90/CUR ±60；1=A4315 → ±70/±30；2=自定义走 0x2013 量程块）。
