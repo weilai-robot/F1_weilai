@@ -14,8 +14,9 @@
 | 默认站姿 | `rl_walk_leg.init_state → [-0.28649936, 0, 0, 0.49, -0.20350064, 0]`（左右同值，取自 `robot_contract.json`） |
 | 训练 PD | `rl_walk_leg.stiffness → [65,88,100,81,40,100]`、`damping → [6.5,6.5,13,6.5,1.5,5.5]`（左右各一遍；来自 `F1Stage1NoFilter50HzCfg.control` ← `stage1_50hz_no_filter.json` kp/kd）。A8116 `kd_max=5`，髋 yaw Kd=13 会在驱动侧被裁到 5。 |
 | 观测布局 | 47 维顺序/缩放与训练一致（lin_vel 2 / ang_vel 1 / dof_pos 1 / dof_vel 0.05 / quat 1）；66 帧=3102 与 ONNX 输入一致 |
-| 历史/上一动作 | 进入/重入时 `last_actions_.setZero()` + `propri_history_buffer_.setZero()`，随后只追加一帧新观测（与训练 `f1_env.py:561-565` reset 语义一致） |
-| 相位 | 按策略步累计 `phase_time_ += 0.001*decimation`（20ms/步）/ 0.7s 周期；站立(cmd_norm≤threshold)清零；`RestartController` 重置。控制器每配置独立实例，相位/历史不串到 `rl_walk_leg_shoulder`。 |
+| 历史/上一动作 | 仅在 `r31_mode: true` 时：进入/重入 `last_actions_.setZero()` + `propri_history_buffer_.setZero()`，只追加一帧（与训练 `f1_env.py:561-565` 一致）；旧策略(如 `rl_walk_leg_shoulder`，`r31_mode` 缺省 false)仍走原"填满历史"逻辑。 |
+| 相位 | 仅 `r31_mode: true` 时按策略步累计 `phase_time_ += 0.001*decimation`（20ms/步）/ 0.7s 周期，站立清零；旧策略沿用墙钟相位。控制器每配置独立实例，不串到 `rl_walk_leg_shoulder`。 |
+| 重入首周期 | `RestartController()` 置 `force_infer_`；`Update()` 若 `force_infer_` 先做一次观测初始化+推理（用新动作生成命令），再回到 `decimation` 节拍（`loop_count_=1`），避免重入后先用旧动作。 |
 | 滤波开关/参数 | `lpf_conf.enabled:false`（缺字段默认 true 保旧行为）。`enabled=true` 时用 YAML 的 `wc`、`ts` 构造滤波器（`emplace_back(wc, ts)`，原为硬编码 100/0.001）；`enabled=false` 串联直通位置、并联踝直通力矩。 |
 
 ## 待验收（服务器/真机，阻塞于本机无工具链）

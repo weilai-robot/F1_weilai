@@ -86,6 +86,8 @@ class RLController : public ControllerBase {
   // other
   int64_t loop_count_;
   double phase_time_{0.0};  // r31: 相位按策略步累计(20ms/步)，站立时清零
+  bool r31_mode_{false};    // 仅 r31 配置启用：步进相位 + 进入/重入清零历史单帧
+  bool force_infer_{false}; // 重入后首个周期强制先做观测初始化+推理
   std::vector<digital_lp_filter<double>> low_pass_filters_;
   std::atomic_bool is_first_frame_{true};
 };

@@ -248,6 +248,7 @@ controllers:
       decimation: 20       # 采样间隔(50Hz: 20ms/次)
       cycle_time: 0.7      # 步态周期
       sw_mode: True        # 原地步态是否接受周期波函数
+      r31_mode: true       # r31 专用：步进相位 + 进入/重入清零历史只追加一帧
       cmd_threshold: 0.05 
     obs_scales:
       lin_vel: 2.

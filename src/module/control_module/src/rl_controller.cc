@@ -38,6 +38,10 @@ void RLController::Init(const YAML::Node& cfg_node) {
   walk_step_conf_.cycle_time    = cfg_node["walk_step_conf"]["cycle_time"].as<double>();
   walk_step_conf_.sw_mode       = cfg_node["walk_step_conf"]["sw_mode"].as<bool>();
   walk_step_conf_.cmd_threshold = cfg_node["walk_step_conf"]["cmd_threshold"].as<double>();
+  // r31 显式开关：缺省 false，旧策略(如 rl_walk_leg_shoulder)保持原相位/历史逻辑
+  r31_mode_ = cfg_node["walk_step_conf"]["r31_mode"]
+                  ? cfg_node["walk_step_conf"]["r31_mode"].as<bool>()
+                  : false;
   obs_scales_.lin_vel           = cfg_node["obs_scales"]["lin_vel"].as<double>();
   obs_scales_.ang_vel           = cfg_node["obs_scales"]["ang_vel"].as<double>();
   obs_scales_.dof_pos           = cfg_node["obs_scales"]["dof_pos"].as<double>();
@@ -82,12 +86,19 @@ void RLController::Init(const YAML::Node& cfg_node) {
 void RLController::RestartController() {
   is_first_frame_ = true;
   phase_time_ = 0.0;
+  force_infer_ = true;  // 重入首周期先做观测初始化+推理，再用新动作生成命令
 }
 
 void RLController::Update() {
   UpdateStateEstimation();
   // compute observation & actions
-  if (loop_count_ % walk_step_conf_.decimation == 0) {
+  if (force_infer_) {
+    // 重入首周期：先完成观测初始化+一次推理，再回到按 decimation 的节拍
+    ComputeObservation();
+    ComputeActions();
+    force_infer_ = false;
+    loop_count_ = 1;
+  } else if (loop_count_ % walk_step_conf_.decimation == 0) {
     ComputeObservation();
     ComputeActions();
   }
@@ -203,14 +214,24 @@ void RLController::ComputeObservation() {
   vector_t propri_obs(onnx_conf_.observations_size);
   {
     std::shared_lock<std::shared_mutex> lock(joy_mutex_);
-    // r31: 相位按策略步累计(每步 decimation*0.001 秒)，站立时清零；与训练 0.7s 周期一致
+    double phase;
     double cmd_norm = std::sqrt(Square(joy_data_.linear.x) + Square(joy_data_.linear.y) + Square(joy_data_.angular.z));
-    if (walk_step_conf_.sw_mode && cmd_norm <= walk_step_conf_.cmd_threshold) {
-      phase_time_ = 0.0;
+    if (r31_mode_) {
+      // r31: 相位按策略步累计(每步 decimation*0.001 秒)，站立时清零；与训练 0.7s 周期一致
+      if (walk_step_conf_.sw_mode && cmd_norm <= walk_step_conf_.cmd_threshold) {
+        phase_time_ = 0.0;
+      } else {
+        phase_time_ += 0.001 * walk_step_conf_.decimation;
+      }
+      phase = phase_time_ / walk_step_conf_.cycle_time;
     } else {
-      phase_time_ += 0.001 * walk_step_conf_.decimation;
+      // 旧策略：沿用墙钟相位
+      phase = duration<double>(high_resolution_clock::now().time_since_epoch()).count();
+      if (walk_step_conf_.sw_mode && cmd_norm <= walk_step_conf_.cmd_threshold) {
+        phase = 0;
+      }
+      phase = phase / walk_step_conf_.cycle_time;
     }
-    double phase = phase_time_ / walk_step_conf_.cycle_time;
 
     // clang-format off
     propri_obs << sin(2 * M_PI * phase),  // 1
@@ -237,14 +258,22 @@ void RLController::ComputeObservation() {
       }
     }
 
-    // Set last_actions_ to 0
-    last_actions_.setZero();
-    for (int ii = 5 + onnx_conf_.actions_size * 2; ii < 5 + onnx_conf_.actions_size * 3; ++ii) {
-      propri_obs(ii, 0) = 0.0;
+    if (r31_mode_) {
+      // r31: 清零上一动作与历史，下面只追加一帧新观测(与训练 reset 一致)
+      last_actions_.setZero();
+      for (int ii = 5 + onnx_conf_.actions_size * 2; ii < 5 + onnx_conf_.actions_size * 3; ++ii) {
+        propri_obs(ii, 0) = 0.0;
+      }
+      propri_history_buffer_.setZero();
+    } else {
+      // 旧策略：当前观测的上一动作段清零后，用它填满整个历史缓冲
+      for (int ii = 5 + onnx_conf_.actions_size * 2; ii < 5 + onnx_conf_.actions_size * 3; ++ii) {
+        propri_obs(ii, 0) = 0.0;
+      }
+      for (int ii = 0; ii < onnx_conf_.num_hist; ++ii) {
+        propri_history_buffer_.segment(ii * onnx_conf_.observations_size, onnx_conf_.observations_size) = propri_obs.cast<float>();
+      }
     }
-
-    // r31: 进入/重入策略时清零历史(与训练 reset 一致)，下面只追加一帧新观测
-    propri_history_buffer_.setZero();
     is_first_frame_ = false;
   }
 
