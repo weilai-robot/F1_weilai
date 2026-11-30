@@ -237,15 +237,15 @@ controllers:
   rl_walk_leg:
     joint_list: [left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_pitch_joint, left_ankle_pitch_joint, left_ankle_roll_joint,
                 right_hip_pitch_joint, right_hip_roll_joint, right_hip_yaw_joint, right_knee_pitch_joint, right_ankle_pitch_joint, right_ankle_roll_joint]
-    init_state: [0.4,  0.05, -0.31, 0.49, -0.21, 0.0,
-                -0.4, -0.05,  0.31, 0.49, -0.21, 0.0]
+    init_state: [-0.28649936, 0.0,  0.0, 0.49, -0.20350064, 0.0,
+                -0.28649936, 0.0,  0.0, 0.49, -0.20350064, 0.0]
     stiffness:  [30.0, 40.0, 35.0,  100.0, 35.0, 35.0,
                  30.0, 40.0,  35.0, 100.0, 35.0, 35.0]
     damping:    [3.0,  3.0,  4.0,   10.0,  0.5,  0.5,
                  3.0,  3.0,   4.0,  10.0,  0.5,  0.5]
     walk_step_conf:
       action_scale: 0.5    # 推理的增量结果，缩放系数
-      decimation: 10       # 采样间隔
+      decimation: 20       # 采样间隔(50Hz: 20ms/次)
       cycle_time: 0.7      # 步态周期
       sw_mode: True        # 原地步态是否接受周期波函数
       cmd_threshold: 0.05 
@@ -256,7 +256,7 @@ controllers:
       dof_vel: 0.05
       quat: 1.
     onnx_conf:
-      policy_file: cfg/control_module/policy/rl_walk_leg.onnx
+      policy_file: cfg/control_module/policy/rl_walk_leg_r31_50hz.onnx
       actions_size: 12
       observations_size: 47
       num_hist: 66
@@ -265,6 +265,7 @@ controllers:
       inter_op_threads: 1   # 算子间并行线程数（顺序 MLP，保持 1）
       intra_op_threads: 1   # 算子内并行线程数（实时控制用 1，禁止 fork worker 到隔离核外）
     lpf_conf:
+      enabled: false       # r31 无滤波训练；缺省(旧配置无此字段)按 true 保持原行为
       wc: 100.
       ts: 0.001
       paralle_list:

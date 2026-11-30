@@ -57,6 +57,7 @@ class RLController : public ControllerBase {
   struct LPFConf {
     double wc;
     double ts;
+    bool enabled = true;  // r31: 配置缺省时保持旧行为(开启)；显式 false 则直通
     std::set<std::string> paralle_list;
   } lpf_conf_;
 
@@ -84,6 +85,7 @@ class RLController : public ControllerBase {
 
   // other
   int64_t loop_count_;
+  double phase_time_{0.0};  // r31: 相位按策略步累计(20ms/步)，站立时清零
   std::vector<digital_lp_filter<double>> low_pass_filters_;
   std::atomic_bool is_first_frame_{true};
 };

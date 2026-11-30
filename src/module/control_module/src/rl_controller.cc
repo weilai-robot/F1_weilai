@@ -58,6 +58,9 @@ void RLController::Init(const YAML::Node& cfg_node) {
                                     : 1;
   lpf_conf_.wc                  = cfg_node["lpf_conf"]["wc"].as<double>();
   lpf_conf_.ts                  = cfg_node["lpf_conf"]["ts"].as<double>();
+  lpf_conf_.enabled             = cfg_node["lpf_conf"]["enabled"]
+                                      ? cfg_node["lpf_conf"]["enabled"].as<bool>()
+                                      : true;  // r31: 旧配置无该字段时保持开机行为
   auto paralle_list = cfg_node["lpf_conf"]["paralle_list"].as<std::vector<std::string>>();
   lpf_conf_.paralle_list        = std::set<std::string>(paralle_list.begin(), paralle_list.end());
   LoadModel();
@@ -78,6 +81,7 @@ void RLController::Init(const YAML::Node& cfg_node) {
 
 void RLController::RestartController() {
   is_first_frame_ = true;
+  phase_time_ = 0.0;
 }
 
 void RLController::Update() {
@@ -106,20 +110,26 @@ my_ros2_proto::msg::JointCommand RLController::GetJointCmdData() {
     double damping = joint_conf_.damping(ii);
 
     if (lpf_conf_.paralle_list.find(joint_names_[ii]) == lpf_conf_.paralle_list.end()) {
-      low_pass_filters_[ii].input(pos_des);
-      double pos_des_lp = low_pass_filters_[ii].output();
-      joint_cmd.position[ii] = pos_des_lp;
+      double pos_des_out = pos_des;
+      if (lpf_conf_.enabled) {
+        low_pass_filters_[ii].input(pos_des);
+        pos_des_out = low_pass_filters_[ii].output();
+      }
+      joint_cmd.position[ii] = pos_des_out;
       joint_cmd.velocity[ii] = 0.0;
       joint_cmd.effort[ii] = 0.0;
       joint_cmd.stiffness[ii] = stiffness;
       joint_cmd.damping[ii] = damping;
     } else {
       double tau_des = stiffness * (pos_des - propri_.joint_pos[ii]) + damping * (0.0 - propri_.joint_vel[ii]);
-      low_pass_filters_[ii].input(tau_des);
-      double tau_des_lp = low_pass_filters_[ii].output();
+      double tau_des_out = tau_des;
+      if (lpf_conf_.enabled) {
+        low_pass_filters_[ii].input(tau_des);
+        tau_des_out = low_pass_filters_[ii].output();
+      }
       joint_cmd.position[ii] = 0.0;
       joint_cmd.velocity[ii] = 0.0;
-      joint_cmd.effort[ii] = tau_des_lp;
+      joint_cmd.effort[ii] = tau_des_out;
       joint_cmd.stiffness[ii] = 0.0;
       joint_cmd.damping[ii] = 0.0;
     }
@@ -193,14 +203,14 @@ void RLController::ComputeObservation() {
   vector_t propri_obs(onnx_conf_.observations_size);
   {
     std::shared_lock<std::shared_mutex> lock(joy_mutex_);
-    double phase = duration<double>(high_resolution_clock::now().time_since_epoch()).count();
-    if (walk_step_conf_.sw_mode) {
-      double cmd_norm = std::sqrt(Square(joy_data_.linear.x) + Square(joy_data_.linear.y) + Square(joy_data_.angular.z));
-      if (cmd_norm <= walk_step_conf_.cmd_threshold) {
-        phase = 0;
-      }
+    // r31: 相位按策略步累计(每步 decimation*0.001 秒)，站立时清零；与训练 0.7s 周期一致
+    double cmd_norm = std::sqrt(Square(joy_data_.linear.x) + Square(joy_data_.linear.y) + Square(joy_data_.angular.z));
+    if (walk_step_conf_.sw_mode && cmd_norm <= walk_step_conf_.cmd_threshold) {
+      phase_time_ = 0.0;
+    } else {
+      phase_time_ += 0.001 * walk_step_conf_.decimation;
     }
-    phase = phase / walk_step_conf_.cycle_time;
+    double phase = phase_time_ / walk_step_conf_.cycle_time;
 
     // clang-format off
     propri_obs << sin(2 * M_PI * phase),  // 1
