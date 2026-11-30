@@ -205,12 +205,12 @@ controllers:
                 right_shoulder_pitch_joint, right_shoulder_roll_joint, right_elbow_pitch_joint, 
                 left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_pitch_joint, left_ankle_pitch_joint,
                 right_hip_pitch_joint, right_hip_roll_joint, right_hip_yaw_joint, right_knee_pitch_joint, right_ankle_pitch_joint]
-    init_state: [0.1,
+    init_state: [0.25,
                  0.15,  -0.1,  0.3,   
                  0.15,  -0.1,  0.3,
                  -0.28,  0.0,   0.0,  0.45,  -0.17,
                  -0.28,  0.0,   0.0,  0.45,  -0.17]
-    stiffness:  [500.0,
+    stiffness:  [100.0,
                  80.0,  80.0,  80.0,
                  80.0,  80.0,  80.0,
                  300.0, 300.0, 300.0, 300.0, 300.0,
