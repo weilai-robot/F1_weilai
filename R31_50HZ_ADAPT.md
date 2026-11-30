@@ -23,9 +23,14 @@
 ## 待验收（服务器/真机）
 
 - 部署端 ORT **1.19.2** 对 PyTorch 复验：**已完成**，16 组固定输入 **max abs err = 4.768e-07**（服务器 F1 env python onnxruntime 1.19.2）。
-- 服务器 C++ 构建：**阻塞**——服务器有 cmake 4.3.1、ninja(F1 env)、归档 libonnxruntime.so.1.19.2，但**缺 ROS2 与 AimRT**；本机无工具链，未编译。离线观测核对工具（复用部署 C++ `ComputeObservation`）依赖同一构建，待补依赖后喂固定关节/IMU 输入、对照训练观测，覆盖首帧历史、停走再起步、重入节拍。
-- 逐帧核对 C++ 拼出的 3102 观测（关节顺序、指令符号、历史首帧=零+一帧）。
+- 服务器 C++ 构建：**已完成**（BUILD_RC=0）。环境与可复现命令（服务器 `tare-codex`，沙箱 `~/F1_train/yanni/f1-deploy-r31`）：
+  - ROS2 = conda env `/home/robot/Anaconda/envs/F1/ros_humble`（rclcpp 16.0.18）；设置 `AMENT_PREFIX_PATH`、`CMAKE_PREFIX_PATH`、`LD_LIBRARY_PATH`、`PKG_CONFIG_PATH` 指向该 env（**必须设 AMENT_PREFIX_PATH**，否则 rosidl_typesupport_c 找不到）。
+  - AimRT 由 CMake FetchContent 拉 **v1.7.0**（GitHub 经代理可达；归档里的 aimrt 缓存是旧版，缺 `add_protobuf_gencode_target_for_proto_path`，不可复用）。
+  - 额外编译参数：`-DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DPython3_EXECUTABLE=$R/bin/python3 -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -Wno-error=pedantic"`（liburing 的 C 头在全局 `-Werror -pedantic` 下报匿名结构体，用该追加降级）。
+  - 产物：`libxyber_x1_infer_control_module.a` 含 `control_module.cc`/`rl_controller.cc`；`build/install/bin/aimrt_main`；`build/install/bin/cfg/control_module/policy/rl_walk_leg_r31_50hz.onnx` 与 `rl_x1.yaml` 已 install。
+- 逐帧核对 C++ 拼出的 3102 观测（关节顺序、指令符号、历史首帧=零+一帧）：可用已打通构建做离线核对（`XYBER_X1_INFER_SIMULATION=ON` 运行时回放）。
 - 验证 1000Hz×decimation20 → 每 20ms 推理一次；起步、停后再走、退出后重入（重入首周期已强制先推理）。
 - 同一输入对照 `lpf_conf.enabled` 两种状态：分别记录串联关节目标位置、并联踝目标力矩。
-- `pd_stand → rl_walk_leg` 回放：记录控制模块最终发布的关节目标与踝力矩（重点左髋 pitch：旧站姿 +0.4 → r31 −0.2865，约 0.6865 rad 差），首帧跳变则在命令交接处插值；策略内部始终用 r31 默认角。
+- `pd_stand → rl_walk_leg` 回放（**下一步重点**）：需运行时/sim handles（本次 `SIMULATION=OFF`），记录控制模块最终发布的关节目标与踝力矩（左髋 pitch 旧站姿 +0.4 → r31 −0.2865，约 0.6865 rad），首帧跳变则在命令交接处插值；策略内部始终用 r31 默认角。
+- 真机：关节方向、实际控制周期、站姿切换、滤波效果。
 - 真机：关节方向、实际控制周期、站姿切换、滤波效果。
