@@ -334,7 +334,7 @@ transmission:                               # 传动层配置
     type: SimpleTransmission
     joint: left_hip_pitch_joint
     actuator: left_hip_pitch_actuator
-    direction: -1.0
+    direction: 1.0
 
   - name: left_hip_roll_trans
     type: SimpleTransmission
