@@ -321,7 +321,7 @@ transmission:                               # 传动层配置
     actuator_left: lumbar_left_actuator
     actuator_right: lumbar_right_actuator
     direction_left: 1.0
-    direction_right: -1.0
+    direction_right: 1.0
     param_path: null
 
   - name: lumbar_yaw_trans
