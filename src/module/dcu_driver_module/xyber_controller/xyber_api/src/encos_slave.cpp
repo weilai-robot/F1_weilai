@@ -36,41 +36,68 @@ EncosSlave::~EncosSlave() {
 }
 
 bool EncosSlave::Init() {
-  // EasyCAT advertises a PDO larger than the 86B struct (e.g. 240B); only the
-  // first sizeof(EncosSlavePacket) bytes are meaningful. Require the PDO to be at
-  // least as large as the struct; the surplus is ignored (see Pull/Push below).
-  if (send_size_ < sizeof(EncosSlavePacket)) {
-    LOG_ERROR("EncosSlave %s send_size too small: %u < %lu", name_.c_str(), send_size_,
-              sizeof(EncosSlavePacket));
+  // Two supported board image layouts (decided from the reported PDO size):
+  //  - HEADERLESS (v1.1.1 firmware): image = 6xMotor_Msg directly, exactly 84B.
+  //  - HEADER (legacy firmware / vendor demo): image = 2B header + 6xMotor_Msg,
+  //    size >= 86B; only the first sizeof(EncosSlavePacket) bytes are meaningful,
+  //    the surplus is ignored (see Pull/Push below).
+  // Anything else (e.g. a transient 85B from a config-read glitch) is rejected.
+  if (send_size_ == kEncosImageHeaderless && recv_size_ == kEncosImageHeaderless) {
+    image_layout_ = ImageLayout::kHeaderless;
+    LOG_INFO("EncosSlave %s headerless image: send/recv 84B (6 slots, no header) - v1.1.1 layout.",
+             name_.c_str());
+  } else if (send_size_ >= kEncosImageHeaderMin && recv_size_ >= kEncosImageHeaderMin) {
+    image_layout_ = ImageLayout::kHeader;
+    LOG_INFO("EncosSlave %s header image: send %u recv %u (use %lu). Surplus bytes ignored.",
+             name_.c_str(), send_size_, recv_size_, sizeof(EncosSlavePacket));
+  } else {
+    LOG_ERROR("EncosSlave %s unsupported image size: send %u recv %u (expect both == %u headerless "
+              "or both >= %u header).",
+              name_.c_str(), send_size_, recv_size_, kEncosImageHeaderless, kEncosImageHeaderMin);
     return false;
-  }
-  if (recv_size_ < sizeof(EncosSlavePacket)) {
-    LOG_ERROR("EncosSlave %s recv_size too small: %u < %lu", name_.c_str(), recv_size_,
-              sizeof(EncosSlavePacket));
-    return false;
-  }
-  if (send_size_ != sizeof(EncosSlavePacket) || recv_size_ != sizeof(EncosSlavePacket)) {
-    LOG_INFO("EncosSlave %s PDO larger than struct: send %u (use %lu), recv %u (use %lu). "
-             "Surplus bytes ignored.", name_.c_str(), send_size_, sizeof(EncosSlavePacket),
-             recv_size_, sizeof(EncosSlavePacket));
   }
   return true;
 }
 
 void EncosSlave::PullSendData(uint8_t* buf, uint16_t len) {
   std::lock_guard<std::mutex> lock(send_mtx_);
-  uint16_t n = sizeof(EncosSlavePacket);
-  if (len < n) n = len;
   const uint8_t* src = reinterpret_cast<const uint8_t*>(&send_buf_);
+  uint16_t n = sizeof(EncosSlavePacket);
+  if (image_layout_ == ImageLayout::kHeaderless) {
+    // Image has no 2B header: motor slots start at image byte 0, struct byte 2.
+    src = reinterpret_cast<const uint8_t*>(&send_buf_.motor[0]);
+    n = kEncosImageHeaderless;
+  }
+  if (len < n) n = len;
   std::copy(src, src + n, buf);
 }
 
 void EncosSlave::PushRecvData(const uint8_t* buf, uint16_t len) {
   std::lock_guard<std::mutex> lock(recv_mtx_);
-  uint16_t n = sizeof(EncosSlavePacket);
-  if (len < n) n = len;
-  uint8_t* dst = reinterpret_cast<uint8_t*>(&recv_buf_);
-  std::copy(buf, buf + n, dst);
+  // The v1.1.1 firmware delivers each newly-activated motor's responses to the
+  // next free slot on its CAN port (activation order), NOT to the motor's own
+  // slot (captured 2026-11-27: e.g. left_leg CAN1 id2 responses land in the
+  // unused slot0). Demux by CAN id instead of mirroring positions: route every
+  // received frame to the struct slot of the actuator whose motor_id matches,
+  // making per-actuator feedback independent of the board's binding order.
+  // Bound slots are cleared first so an empty image slot yields dlc==0 in the
+  // struct (same observable semantics as the old positional mirror).
+  for (const auto& kv : rx_id_map_) {
+    memset(&recv_buf_.motor[kv.second], 0, sizeof(Motor_Msg));
+  }
+  const uint8_t* img = buf;
+  if (image_layout_ == ImageLayout::kHeader) {
+    img += 2;  // skip motor_num/can_ide header
+  }
+  for (uint16_t j = 0;
+       j < kEncosMaxMotorNum && (j + 1) * sizeof(Motor_Msg) <= len; ++j) {
+    Motor_Msg frame;
+    memcpy(&frame, img + j * sizeof(Motor_Msg), sizeof(Motor_Msg));
+    if (frame.dlc == 0) continue;
+    auto it = rx_id_map_.find(frame.id);
+    if (it == rx_id_map_.end()) continue;
+    memcpy(&recv_buf_.motor[it->second], &frame, sizeof(Motor_Msg));
+  }
 }
 
 void EncosSlave::OnStateChangeHook(NodeState next) {
@@ -132,6 +159,18 @@ bool EncosSlave::RegisterActuator(Actuator* actr, const ActuatorAttachInfo& info
   actr->SetDataFiled(reinterpret_cast<uint8_t*>(&send_buf_.motor[idx]),
                      reinterpret_cast<uint8_t*>(&recv_buf_.motor[idx]));
   passage_slots_[idx] = actr;
+  // v1.1.1 RX demux: remember this actuator's CAN id so PushRecvData can route
+  // frames by id regardless of which slot the board binds them to. Same param
+  // chain as the actuator factory (motor_id, can_id fallback).
+  uint32_t rx_can_id = GetParam<uint32_t>(info.params, "motor_id", 0);
+  if (rx_can_id == 0) rx_can_id = GetParam<uint32_t>(info.params, "can_id", 0);
+  if (rx_can_id != 0) {
+    rx_id_map_[rx_can_id] = idx;
+  } else {
+    LOG_ERROR("EncosSlave %s RegisterActuator %s: no motor_id/can_id param, "
+              "RX demux disabled for it.",
+              name_.c_str(), actr->GetName().c_str());
+  }
   actuator_map_[actr->GetName()] = actr;
   UpdateMotorNum();
 

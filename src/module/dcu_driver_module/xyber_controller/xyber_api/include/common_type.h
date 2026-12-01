@@ -122,6 +122,8 @@ struct MitParam {
 // EC-A8116-P1-18H: TOR ±130 N·m, CUR ±70 A, Kt 2.34 N·m/A
 // (bench-queried 2026-11-09, doc/电机参数.txt; NOTE: differs from
 // HW-SPEC-0005 §2.3 which records ±90/±60/2.1 — spec row pending update)
+// KD 0~20: motor-side KD range reconfigured 2026-11-30 (was 0~5 per the
+// 2026-11-09 bench query in doc/电机参数.txt)
 #define ENCOS_EC_A8116_MIT_PARAM \
   {                              \
       .pos_min = -12.5f,         \
@@ -133,7 +135,7 @@ struct MitParam {
       .kp_min = 0.0f,            \
       .kp_max = 500.0f,          \
       .kd_min = 0.0f,            \
-      .kd_max = 5.0f,            \
+      .kd_max = 20.0f,           \
       .cur_min = -70.0f,         \
       .cur_max = 70.0f,          \
       .kt = 2.34f,               \
@@ -141,6 +143,8 @@ struct MitParam {
 
 // EC-A4315-P2-36: TOR ±70 N·m, CUR ±30 A, Kt 2.8 N·m/A
 // (HW-SPEC-0005 §2.3; all values bench-verified 2026-11-09, doc/电机参数.txt)
+// KD 0~20: motor-side KD range reconfigured 2026-11-30 (was 0~5 per the
+// 2026-11-09 bench query in doc/电机参数.txt)
 #define ENCOS_EC_A4315_MIT_PARAM \
   {                              \
       .pos_min = -12.5f,         \
@@ -152,7 +156,7 @@ struct MitParam {
       .kp_min = 0.0f,            \
       .kp_max = 500.0f,          \
       .kd_min = 0.0f,            \
-      .kd_max = 5.0f,            \
+      .kd_max = 20.0f,           \
       .cur_min = -30.0f,         \
       .cur_max = 30.0f,          \
       .kt = 2.8f,                \

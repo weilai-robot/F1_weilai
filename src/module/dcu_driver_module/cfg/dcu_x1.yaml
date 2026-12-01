@@ -320,7 +320,10 @@ transmission:                               # 传动层配置
     joint_roll: lumbar_roll_joint
     actuator_left: lumbar_left_actuator
     actuator_right: lumbar_right_actuator
-    direction_left: 1.0
+    # 约定: motor_raw * direction > 0 表示该侧曲柄末端向下推(躯干前弯/+pitch方向)。
+    # 实机测试 raw right=-0.25 导致右倾(右曲柄上抬), 故右电机 direction_right=1.0;
+    # 左右 R86 电机镜像对称安装, 左电机 direction_left=-1.0。
+    direction_left: -1.0
     direction_right: 1.0
     param_path: null
 
@@ -334,7 +337,7 @@ transmission:                               # 传动层配置
     type: SimpleTransmission
     joint: left_hip_pitch_joint
     actuator: left_hip_pitch_actuator
-    direction: -1.0
+    direction: 1.0
 
   - name: left_hip_roll_trans
     type: SimpleTransmission
@@ -352,7 +355,7 @@ transmission:                               # 传动层配置
     type: SimpleTransmission
     joint: left_knee_pitch_joint
     actuator: left_knee_pitch_actuator
-    direction: -1.0
+    direction: 1.0
 
   - name: left_ankle_parallel_trans
     type: LeftAnkleParallelTransmission
@@ -386,7 +389,7 @@ transmission:                               # 传动层配置
     type: SimpleTransmission
     joint: right_knee_pitch_joint
     actuator: right_knee_pitch_actuator
-    direction: 1.0
+    direction: -1.0
 
   - name: right_ankle_parallel_trans              # 传动索引名称
     type: RightAnkleParallelTransmission          # 传动类型：脚踝关节并联传动

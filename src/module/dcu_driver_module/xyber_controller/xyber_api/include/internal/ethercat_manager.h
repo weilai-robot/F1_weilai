@@ -41,6 +41,7 @@ class EthercatManager {
   bool InitMaster();
   bool InitSlaveNodes();
   void UpdateSlaveState(int32_t state, int32_t id = 0);  // 0 for all
+  void PrintSlaveStatus(const char *tag);
 
   void WorkLoop();
   void ErrorHandler();
