@@ -1,6 +1,9 @@
 #include "control_module/rl_controller.h"
 #include <string.h>
 #include <iostream>
+#include <cmath>
+#include <algorithm>
+#include <unordered_map>
 
 namespace xyber_x1_infer::rl_control_module {
 
@@ -67,6 +70,10 @@ void RLController::Init(const YAML::Node& cfg_node) {
                                       : true;  // r31: 旧配置无该字段时保持开机行为
   auto paralle_list = cfg_node["lpf_conf"]["paralle_list"].as<std::vector<std::string>>();
   lpf_conf_.paralle_list        = std::set<std::string>(paralle_list.begin(), paralle_list.end());
+  // r31 交接过渡：缺省/0 关闭；>0 时按该时长线性过渡
+  transition_conf_.duration_s   = (cfg_node["transition_conf"] && cfg_node["transition_conf"]["duration_s"])
+                                      ? cfg_node["transition_conf"]["duration_s"].as<double>()
+                                      : 0.0;
   LoadModel();
   // clang-format on
   actions_.resize(onnx_conf_.actions_size);
@@ -87,6 +94,42 @@ void RLController::RestartController() {
   is_first_frame_ = true;
   phase_time_ = 0.0;
   force_infer_ = true;  // 重入首周期先做观测初始化+推理，再用新动作生成命令
+  // 交接过渡由随后的 SetTransitionStartCommand 重新开启；此处先清零
+  transition_active_ = false;
+  transition_cycle_ = 0;
+}
+
+void RLController::SetTransitionStartCommand(
+    const my_ros2_proto::msg::JointCommand &prev_cmd, int32_t freq) {
+  if (transition_conf_.duration_s <= 0.0 || freq <= 0) {
+    transition_active_ = false;
+    return;
+  }
+  // 按关节名索引上一拍实际下发命令
+  std::unordered_map<std::string, int> idx;
+  for (int i = 0; i < static_cast<int>(prev_cmd.name.size()); ++i) {
+    idx[prev_cmd.name[i]] = i;
+  }
+  const size_t n = joint_names_.size();
+  trans_pos_.assign(n, 0.0);
+  trans_kp_.assign(n, 0.0);
+  trans_kd_.assign(n, 0.0);
+  trans_eff_.assign(n, 0.0);
+  for (size_t j = 0; j < n; ++j) {
+    auto it = idx.find(joint_names_[j]);
+    if (it == idx.end()) continue;
+    const int k = it->second;
+    // prev_cmd 为控制器坐标（joint_offset 已在 ControlModule 侧还原），
+    // 直接作为过渡起点；发布时由 ControlModule 统一加一次偏置。
+    trans_pos_[j] = prev_cmd.position[k];
+    trans_kp_[j] = prev_cmd.stiffness[k];
+    trans_kd_[j] = prev_cmd.damping[k];
+    trans_eff_[j] = prev_cmd.effort[k];
+  }
+  transition_total_cycles_ =
+      std::max(1, static_cast<int>(std::lround(transition_conf_.duration_s * static_cast<double>(freq))));
+  transition_cycle_ = 0;
+  transition_active_ = true;
 }
 
 void RLController::Update() {
@@ -115,37 +158,84 @@ my_ros2_proto::msg::JointCommand RLController::GetJointCmdData() {
   joint_cmd.damping.resize(joint_names_.size());
   joint_cmd.stiffness.resize(joint_names_.size());
 
+  // 交接过渡进度：s∈[0,1)，1 表示过渡完成（直接用 r31 输出）
+  const bool trans = transition_active_;
+  const double s = (trans && transition_total_cycles_ > 0)
+                       ? std::min(1.0, static_cast<double>(transition_cycle_) /
+                                           static_cast<double>(transition_total_cycles_))
+                       : 1.0;
+  auto lerp = [](double a, double b, double t) { return a + (b - a) * t; };
+
   // get action
   for (int ii = 0; ii < onnx_conf_.actions_size; ii++) {
     scalar_t pos_des = actions_[ii] * walk_step_conf_.action_scale + joint_conf_.init_state(ii);
     double stiffness = joint_conf_.stiffness(ii);
     double damping = joint_conf_.damping(ii);
 
-    if (lpf_conf_.paralle_list.find(joint_names_[ii]) == lpf_conf_.paralle_list.end()) {
+    const bool is_parallel =
+        lpf_conf_.paralle_list.find(joint_names_[ii]) != lpf_conf_.paralle_list.end();
+
+    // 先算出 r31 自身的目标命令
+    double out_pos = 0.0, out_eff = 0.0, out_kp = 0.0, out_kd = 0.0;
+    if (!is_parallel) {
+      // 串联：位置 + 增益
       double pos_des_out = pos_des;
       if (lpf_conf_.enabled) {
         low_pass_filters_[ii].input(pos_des);
         pos_des_out = low_pass_filters_[ii].output();
       }
-      joint_cmd.position[ii] = pos_des_out;
-      joint_cmd.velocity[ii] = 0.0;
-      joint_cmd.effort[ii] = 0.0;
-      joint_cmd.stiffness[ii] = stiffness;
-      joint_cmd.damping[ii] = damping;
+      out_pos = pos_des_out;
+      out_eff = 0.0;
+      out_kp = stiffness;
+      out_kd = damping;
     } else {
+      // 并联踝：由本控制器 PD 算出目标力矩；位置/增益置 0（纯力矩通道）
       double tau_des = stiffness * (pos_des - propri_.joint_pos[ii]) + damping * (0.0 - propri_.joint_vel[ii]);
       double tau_des_out = tau_des;
       if (lpf_conf_.enabled) {
         low_pass_filters_[ii].input(tau_des);
         tau_des_out = low_pass_filters_[ii].output();
       }
-      joint_cmd.position[ii] = 0.0;
-      joint_cmd.velocity[ii] = 0.0;
-      joint_cmd.effort[ii] = tau_des_out;
-      joint_cmd.stiffness[ii] = 0.0;
-      joint_cmd.damping[ii] = 0.0;
+      out_pos = 0.0;
+      out_eff = tau_des_out;
+      out_kp = 0.0;
+      out_kd = 0.0;
     }
+
+    // 交接过渡：从切换前最后一拍实际下发命令平滑切到 r31 输出
+    if (trans && s < 1.0) {
+      if (!is_parallel) {
+        // 串联髋/膝：位置、Kp、Kd 一起从上一拍线性过渡到 r31
+        out_pos = lerp(trans_pos_[ii], out_pos, s);
+        out_kp = lerp(trans_kp_[ii], out_kp, s);
+        out_kd = lerp(trans_kd_[ii], out_kd, s);
+        out_eff = 0.0;
+      } else {
+        // 并联踝：增益衰减期保持上一拍站立位置目标（驱动对 position 做逆解，
+        // 有增益时把 position 插向力矩占位 0 会额外改变电机位置目标），
+        // Kp/Kd 线性降到 0，同时引入 r31 力矩；增益归零后才切到纯力矩(pos=0)。
+        const double kp = lerp(trans_kp_[ii], 0.0, s);
+        const double kd = lerp(trans_kd_[ii], 0.0, s);
+        out_pos = (kp > 0.0) ? trans_pos_[ii] : 0.0;
+        out_eff = lerp(trans_eff_[ii], out_eff, s);
+        out_kp = kp;
+        out_kd = kd;
+      }
+    }
+
+    joint_cmd.position[ii] = out_pos;
+    joint_cmd.velocity[ii] = 0.0;
+    joint_cmd.effort[ii] = out_eff;
+    joint_cmd.stiffness[ii] = out_kp;
+    joint_cmd.damping[ii] = out_kd;
     last_actions_(ii, 0) = actions_[ii];
+  }
+
+  // 推进过渡计数；到达总周期后关闭，此后即为纯 r31 输出
+  if (transition_active_) {
+    if (++transition_cycle_ >= transition_total_cycles_) {
+      transition_active_ = false;
+    }
   }
   return joint_cmd;
 }

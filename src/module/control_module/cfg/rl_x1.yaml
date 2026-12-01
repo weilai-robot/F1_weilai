@@ -274,6 +274,11 @@ controllers:
         - left_ankle_roll_joint
         - right_ankle_pitch_joint
         - right_ankle_roll_joint
+    transition_conf:
+      # 交接过渡：从切换前最后一拍实际下发命令平滑过渡到 r31 输出。
+      # 串联关节：位置/Kp/Kd 线性过渡；并联踝：增益衰减期保持站立位置目标、Kp/Kd 线性降到 0 同时引入 r31 力矩，增益归零后进入纯力矩输出。
+      # duration_s=0 或缺省则关闭(旧行为)。
+      duration_s: 0.3
 
   # leg and arm
   rl_walk_leg_shoulder:

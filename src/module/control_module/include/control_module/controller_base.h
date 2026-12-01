@@ -28,6 +28,8 @@ class ControllerBase {
   virtual std::vector<std::string> GetJointList();
   virtual void Update() = 0;
   virtual my_ros2_proto::msg::JointCommand GetJointCmdData() = 0;
+  // 交接过渡：记录切换前最后一拍实际下发的命令（默认空实现，仅 RL 控制器实现）
+  virtual void SetTransitionStartCommand(const my_ros2_proto::msg::JointCommand &prev_cmd, int32_t freq) {}
 
  protected:
   bool use_sim_handles_;

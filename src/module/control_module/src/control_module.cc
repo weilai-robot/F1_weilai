@@ -175,6 +175,18 @@ bool ControlModule::MainLoop() {
 
       // 控制线程内应用切换请求：同周期完成状态切换 + 控制器复位，随后 Update 走首帧强制推理
       if (pending_switch_.exchange(false)) {
+        // 切换前最后一拍实际发布的命令（cmd_msg 此时仍是上一周期写入的值），
+        // 供新控制器的交接过渡从该命令平滑过渡，避免站立→行走的指令跳变。
+        // 注意：cmd_msg.position 在发布处(line≈209)已加过 joint_offset，
+        // 过渡起点必须还原成控制器坐标，否则插值后发布时会被再加一次偏置
+        // （腿部偏置当前全为 0，故零点回放未暴露此问题）。
+        my_ros2_proto::msg::JointCommand prev_cmd = cmd_msg;
+        for (size_t i = 0; i < prev_cmd.name.size(); ++i) {
+          auto off_it = joint_offset_map_.find(prev_cmd.name[i]);
+          if (off_it != joint_offset_map_.end()) {
+            prev_cmd.position[i] -= off_it->second;
+          }
+        }
         std::vector<std::string> events;
         {
           std::lock_guard<std::mutex> lock(pending_mutex_);
@@ -185,6 +197,10 @@ bool ControlModule::MainLoop() {
             auto names = state_machine_.GetCurrentControllerNames();
             for (const auto& n : names) {
               controller_map_[n]->RestartController();
+            }
+            // 先复位再设置过渡起点：新进入的 RL 控制器从 prev_cmd 平滑过渡到 r31 输出
+            for (const auto& n : names) {
+              controller_map_[n]->SetTransitionStartCommand(prev_cmd, freq_);
             }
             AIMRT_INFO("Trigger event: [{}] -> {}", ev, state_machine_.GetCurrentState());
           }

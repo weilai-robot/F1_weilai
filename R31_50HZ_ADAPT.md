@@ -40,3 +40,25 @@
 - 训练 PD 已生效（walk 髋 pitch Kp=65）。
 - 待补：`lpf_conf.enabled` true/false 两路对照（当前测的是 false）。
 - 真机：关节方向、实际控制周期、站姿切换、滤波效果。
+
+## 站立→行走交接过渡（已实现 + 服务器回放验收）
+
+实现（串/并联分开，按 `.oma`/omma 指导）：
+- 配置：`rl_walk_leg.transition_conf.duration_s: 0.3`（缺省/0 关闭，旧行为不变）。
+- 捕获：`ControlModule::MainLoop` 在切换拍**先快照上一拍实际发布的 `cmd_msg`**（此时仍是站立命令），再复位控制器并 `SetTransitionStartCommand(prev_cmd, freq_)`。仅 RL 控制器（r31）实现，PD 为空实现。
+- 混合：`RLController::GetJointCmdData`（1kHz）按 `s=cycle/total` 线性过渡，策略内部观测不变（仍用 r31 默认角）：
+  - **串联髋/膝**：position/Kp/Kd 从上一拍下发线性过渡到 r31 输出。s=0 首拍 = 上一拍命令（精确连续）。
+  - **并联踝**：增益衰减期 `position` **保持上一拍站立目标不动**（驱动对 position 做逆解，插向占位 0 会额外改变电机位置目标，见 `ankle_transmission.cc:198`）；Kp/Kd 线性降到 0；同时 effort 0→r31 力矩；Kp 归零后 position 才切到 0、进入纯力矩。
+- 改动文件：`control_module.cc`、`rl_controller.{h,cc}`、`controller_base.h`、`cfg/rl_x1.yaml`（未 commit）。
+
+回放验收（`tare-codex` 沙箱，`ROS_DOMAIN_ID=42` 隔离，不终止其它 feeder）：
+- **交接跳变消除**：左髋 pitch 末站立 `0.122998` → 首走 `0.119921`，**Δ=−0.0031**（原基线 −0.3591，≈117× 缩小）；Kp 300→296.9→…→65、Kd 5→5.02→…→6.5 逐拍线性。
+- **并联踝**：左踝 pitch position 全程保持 −0.207394（站立值不动），Kp 300→1、Kd 5→0.017 线性衰减，effort 0→−0.035→…→25.7 渐进；Kp=0 那一拍 position 才由 −0.207→0，effort 接管为 27.2 N·m（Kp=0 时 position 改变不产生力矩）。
+- **坐标修正（提交前修复）**：过渡起点取自已发布 `cmd_msg`，其 position 已加过 `joint_offset`；改为在 `ControlModule` 保存过渡起点时**先减回控制器坐标**，发布处统一加一次。腿偏置全 0 时不可见。用 `left/right_hip_pitch` 临时置 `joint_offset=0.1` 验证：交接仍连续 `Δ=−0.0081 rad`（若无修复会双加偏置产生 ≈+0.1 跳变）。
+- 过渡窗内 per-sample 残留 ~0.05 rad 摆动 = **r31 开环步态输出**（harness 全程恒喂 r31 默认 `joint_states`，见上"固定观测"），并非交接项；该项需闭环/站立反馈回放判定。
+
+滤波 A/B（`ROS_DOMAIN_ID=43`，同 harness，均带 0.3s 过渡）：
+- 开滤波后串联位置的小幅高频抖动减小、并联踝 effort 过零更连续（off: −0.586→+0.049 跳变；on: −0.660→−0.411→−0.084→+0.313），与 wc=100 rad/s(≈15.9 Hz)、1kHz 运算、20ms 台阶被抹平一致。
+- **局限**：两次独立回放因开环相位漂移（步数不同）非同一输入，只能做定性/统计对比；精确传递函数对照需确定性/闭环输入。
+
+环境补充：直接起 `aimrt_main` 时 **`LD_LIBRARY_PATH` 必须含 `/home/robot/Anaconda/envs/F1/ros_humble/lib`**（否则 `librclcpp.so` 加载失败、插件起不来）；并行回放用独立 `ROS_DOMAIN_ID` 即可与其它 feeder 隔离，无需 kill。

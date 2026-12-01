@@ -19,6 +19,7 @@ class RLController : public ControllerBase {
 
   void Update() override;
   my_ros2_proto::msg::JointCommand GetJointCmdData() override;
+  void SetTransitionStartCommand(const my_ros2_proto::msg::JointCommand &prev_cmd, int32_t freq) override;
 
  private:
   void LoadModel();
@@ -60,6 +61,18 @@ class RLController : public ControllerBase {
     bool enabled = true;  // r31: 配置缺省时保持旧行为(开启)；显式 false 则直通
     std::set<std::string> paralle_list;
   } lpf_conf_;
+
+  // 交接过渡（站立→行走）：把切换前最后一拍实际下发命令平滑过渡到 r31 输出
+  struct TransitionConf {
+    double duration_s = 0.0;  // 0/缺省 = 关闭(旧行为)
+  } transition_conf_;
+  bool transition_active_{false};
+  int transition_total_cycles_{0};
+  int transition_cycle_{0};
+  std::vector<double> trans_pos_;  // 切换前下发值（按 joint_names_ 索引）
+  std::vector<double> trans_kp_;
+  std::vector<double> trans_kd_;
+  std::vector<double> trans_eff_;
 
   // onnx
   std::unique_ptr<Ort::Session> session_ptr_;
