@@ -1,0 +1,16 @@
+{
+ "label": "r11_6000",
+ "task": "TASK_20261125_569",
+ "iteration": 6000,
+ "checkpoint": "D:\\\u5de5\u4f5c\u8d44\u6599\\02\u673a\u5668\u4eba\\01F1\u9879\u76ee\\6_sim-train\\F1-12DOF\\sim_walking_100hz\\exp_002\\assets\\warm_start\\model_6000.pt",
+ "checkpoint_sha256": "f0303537ac6a5cf7d48e8e19a3f8a36870b51954cbad9f5a53216e131e58c004",
+ "onnx": "D:\\\u5de5\u4f5c\u8d44\u6599\\02\u673a\u5668\u4eba\\01F1\u9879\u76ee\\1_deploy_F1_weilai\\src\\module\\control_module\\policy\\rl_walk_leg_r11_6000.onnx",
+ "onnx_sha256": "366422c2c429586009aa1fdbd820f48e9cbceef43465c8f2d0360e100691aa26",
+ "onnx_bytes": 1893955,
+ "opset": 11,
+ "torch_version": "2.6.0+cpu",
+ "onnx_runtime_version": "1.23.2",
+ "verify_samples": 35,
+ "max_abs_diff_torch_vs_onnx": 0.0001220703125,
+ "max_rel_diff_scaled": 4.069400347361807e-06
+}

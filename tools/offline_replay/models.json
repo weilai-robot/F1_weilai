@@ -1,0 +1,34 @@
+{
+ "r11_6000": {
+  "task": "TASK_20261125_569",
+  "iteration": 6000,
+  "route": "pre_identification",
+  "policy_file": "cfg/control_module/policy/rl_walk_leg_r11_6000.onnx",
+  "stiffness": [65.0, 88.0, 100.0, 81.0, 40.0, 100.0],
+  "damping": [6.5, 6.5, 13.0, 6.5, 1.5, 5.5]
+ },
+ "r13_1500": {
+  "task": "TASK_20261127_171",
+  "iteration": 1500,
+  "route": "identified",
+  "policy_file": "cfg/control_module/policy/rl_walk_leg_r13_1500.onnx",
+  "stiffness": [70.0, 70.0, 90.0, 90.0, 60.0, 45.0],
+  "damping": [9.5, 9.0, 4.2, 7.0, 4.3, 2.3]
+ },
+ "r13_2000": {
+  "task": "TASK_20261127_171",
+  "iteration": 2000,
+  "route": "identified",
+  "policy_file": "cfg/control_module/policy/rl_walk_leg_r13_2000.onnx",
+  "stiffness": [70.0, 70.0, 90.0, 90.0, 60.0, 45.0],
+  "damping": [9.5, 9.0, 4.2, 7.0, 4.3, 2.3]
+ },
+ "r14_6000": {
+  "task": "TASK_20261130_115",
+  "iteration": 6000,
+  "route": "identified",
+  "policy_file": "cfg/control_module/policy/rl_walk_leg_r14_6000.onnx",
+  "stiffness": [70.0, 70.0, 90.0, 90.0, 60.0, 45.0],
+  "damping": [9.5, 9.0, 4.2, 7.0, 4.3, 2.3]
+ }
+}

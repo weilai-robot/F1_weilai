@@ -1,0 +1,16 @@
+{
+ "label": "r14_6000",
+ "task": "TASK_20261130_115",
+ "iteration": 6000,
+ "checkpoint": "D:\\\u5de5\u4f5c\u8d44\u6599\\02\u673a\u5668\u4eba\\01F1\u9879\u76ee\\oma-runs\\f1-walking-100hz\\.oma\\experiments\\exp-20261130-001\\replay-model_6000\\model_6000.pt",
+ "checkpoint_sha256": "161226c551f536fd0ee8246469db234c9373d2aa5aeb8c17176b8bb2097eb318",
+ "onnx": "D:\\\u5de5\u4f5c\u8d44\u6599\\02\u673a\u5668\u4eba\\01F1\u9879\u76ee\\1_deploy_F1_weilai\\src\\module\\control_module\\policy\\rl_walk_leg_r14_6000.onnx",
+ "onnx_sha256": "3022e3c9880fb7b5132f5d6c16f7bff51a74109a00462c2bb8461d68656a94d8",
+ "onnx_bytes": 1893955,
+ "opset": 11,
+ "torch_version": "2.6.0+cpu",
+ "onnx_runtime_version": "1.23.2",
+ "verify_samples": 35,
+ "max_abs_diff_torch_vs_onnx": 9.1552734375e-05,
+ "max_rel_diff_scaled": 4.754137989948504e-06
+}

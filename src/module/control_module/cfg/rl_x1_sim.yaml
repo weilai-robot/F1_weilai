@@ -232,22 +232,52 @@ controllers:
                                 [0.8, -1.5, -0.8, 1.5],
                                 [1.0, -1.5,  0.0, 1.5]]
 
-  # walk
+  # walk（100Hz 四模型：r11_6000 / r13_1500 / r13_2000 / r14_6000）
   rl_walk_leg:
     joint_list: [left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_pitch_joint, left_ankle_pitch_joint, left_ankle_roll_joint,
                 right_hip_pitch_joint, right_hip_roll_joint, right_hip_yaw_joint, right_knee_pitch_joint, right_ankle_pitch_joint, right_ankle_roll_joint]
-    init_state: [0.4,  0.05, -0.31, 0.49, -0.21, 0.0,
-                -0.4,  -0.05, 0.31, 0.49, -0.21, 0.0]
-    stiffness:  [30.0, 40.0, 35.0,  100.0, 35.0, 35.0,
-              30.0, 40.0,  35.0, 100.0, 35.0, 35.0]
-    damping:    [3.0,  3.0,  4.0,   10.0,  0.5,  0.5,
-                 3.0,  3.0,   4.0,  10.0,  0.5,  0.5]
+    init_state: [-0.28649936, 0.0,  0.0, 0.49, -0.20350064, 0.0,
+                -0.28649936, 0.0,  0.0, 0.49, -0.20350064, 0.0]
+    # ===== 模型块（整块注释切换）：模型标签 + ONNX 路径 + 该路线 Kp/Kd =====
+    # 当前启用：r14_6000（辨识后增益）。切换时注释本组、启用对应组。
+    # --- 组 1: r11_6000（辨识前增益） ---
+    # model_label: r11_6000
+    # policy_file: cfg/control_module/policy/rl_walk_leg_r11_6000.onnx
+    # stiffness:  [65.0, 88.0, 100.0, 81.0, 40.0, 100.0,
+    #              65.0, 88.0, 100.0, 81.0, 40.0, 100.0]
+    # damping:    [6.5,  6.5,  13.0,  6.5,  1.5,  5.5,
+    #              6.5,  6.5,  13.0,  6.5,  1.5,  5.5]
+    # --- 组 2: r13_1500（辨识后增益） ---
+    # model_label: r13_1500
+    # policy_file: cfg/control_module/policy/rl_walk_leg_r13_1500.onnx
+    # stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
+    #              70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
+    # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
+    #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
+    # --- 组 3: r13_2000（辨识后增益） ---
+    # model_label: r13_2000
+    # policy_file: cfg/control_module/policy/rl_walk_leg_r13_2000.onnx
+    # stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
+    #              70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
+    # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
+    #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
+    # --- 组 4: r14_6000（辨识后增益） ---
+    model_label: r14_6000
+    policy_file: cfg/control_module/policy/rl_walk_leg_r14_6000.onnx
+    stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
+                 70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
+    damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
+                 9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
     walk_step_conf:
       action_scale: 0.5    # 推理的增量结果，缩放系数
-      decimation: 10       # 采样间隔
+      decimation: 10       # 采样间隔(100Hz: 10ms/次)
+      history_stride: 2    # 历史取帧间隔：每推理拍入网一帧，ONNX 取 [::2] => 20ms/帧
       cycle_time: 0.7      # 步态周期
       sw_mode: True        # 原地步态是否接受周期波函数
-      cmd_threshold: 0.05 
+      r31_mode: true       # 步进相位 + 进入/重入清零历史(零前缀)
+      diag_max_duration_s: 600
+      cmd_timeout_s: 0.25
+      cmd_threshold: 0.05
     obs_scales:
       lin_vel: 2.
       ang_vel: 1.
@@ -255,20 +285,28 @@ controllers:
       dof_vel: 0.05
       quat: 1.
     onnx_conf:
-      policy_file: cfg/control_module/policy/rl_walk_leg.onnx
       actions_size: 12
       observations_size: 47
       num_hist: 66
       observations_clip: 100.
       actions_clip: 100.
+      inter_op_threads: 1
+      intra_op_threads: 1
     lpf_conf:
+      enabled: false
+      serial_enabled: false
+      ankle_enabled: false
       wc: 100.
       ts: 0.001
+      ankle_wc: 142.857
+      ankle_ts: 0.001
       paralle_list:
         - left_ankle_pitch_joint
         - left_ankle_roll_joint
         - right_ankle_pitch_joint
         - right_ankle_roll_joint
+    transition_conf:
+      duration_s: 0.3
 
   # leg and arm
   rl_walk_leg_shoulder:

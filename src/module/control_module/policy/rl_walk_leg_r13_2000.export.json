@@ -1,0 +1,16 @@
+{
+ "label": "r13_2000",
+ "task": "TASK_20261127_171",
+ "iteration": 2000,
+ "checkpoint": "C:\\Users\\wangyanni02\\AppData\\Local\\Temp\\f1_onnx_weights\\model_2000.pt",
+ "checkpoint_sha256": "50833d48c5863290924c733aca790e83aa5a4465a854893b71832a269b126452",
+ "onnx": "D:\\\u5de5\u4f5c\u8d44\u6599\\02\u673a\u5668\u4eba\\01F1\u9879\u76ee\\1_deploy_F1_weilai\\src\\module\\control_module\\policy\\rl_walk_leg_r13_2000.onnx",
+ "onnx_sha256": "637781defc85e47afeb694abec05281539425223ae8fc520a577db1b3fe87447",
+ "onnx_bytes": 1893955,
+ "opset": 11,
+ "torch_version": "2.6.0+cpu",
+ "onnx_runtime_version": "1.23.2",
+ "verify_samples": 35,
+ "max_abs_diff_torch_vs_onnx": 0.00018310546875,
+ "max_rel_diff_scaled": 1.9073486328125e-05
+}

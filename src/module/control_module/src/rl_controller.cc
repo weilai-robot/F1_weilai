@@ -83,6 +83,12 @@ void RLController::Init(const YAML::Node& cfg_node) {
   // clang-format off
   walk_step_conf_.action_scale  = cfg_node["walk_step_conf"]["action_scale"].as<double>();
   walk_step_conf_.decimation    = cfg_node["walk_step_conf"]["decimation"].as<int32_t>();
+  walk_step_conf_.history_stride = cfg_node["walk_step_conf"]["history_stride"]
+                                       ? cfg_node["walk_step_conf"]["history_stride"].as<int32_t>()
+                                       : 1;  // 旧配置/50Hz: 每拍入网
+  if (walk_step_conf_.history_stride < 1) {
+    throw std::invalid_argument("history_stride must be >= 1");
+  }
   walk_step_conf_.cycle_time    = cfg_node["walk_step_conf"]["cycle_time"].as<double>();
   walk_step_conf_.sw_mode       = cfg_node["walk_step_conf"]["sw_mode"].as<bool>();
   walk_step_conf_.cmd_threshold = cfg_node["walk_step_conf"]["cmd_threshold"].as<double>();
@@ -99,7 +105,9 @@ void RLController::Init(const YAML::Node& cfg_node) {
   obs_scales_.dof_pos           = cfg_node["obs_scales"]["dof_pos"].as<double>();
   obs_scales_.dof_vel           = cfg_node["obs_scales"]["dof_vel"].as<double>();
   obs_scales_.quat              = cfg_node["obs_scales"]["quat"].as<double>();
-  onnx_conf_.policy_file        = cfg_node["onnx_conf"]["policy_file"].as<std::string>();
+  onnx_conf_.policy_file        = cfg_node["policy_file"]
+                                    ? cfg_node["policy_file"].as<std::string>()
+                                    : cfg_node["onnx_conf"]["policy_file"].as<std::string>();
   onnx_conf_.actions_size       = cfg_node["onnx_conf"]["actions_size"].as<int32_t>();
   onnx_conf_.observations_size  = cfg_node["onnx_conf"]["observations_size"].as<int32_t>();
   onnx_conf_.num_hist           = cfg_node["onnx_conf"]["num_hist"].as<int32_t>();
@@ -116,24 +124,69 @@ void RLController::Init(const YAML::Node& cfg_node) {
   lpf_conf_.ts                  = cfg_node["lpf_conf"]["ts"].as<double>();
   lpf_conf_.enabled             = cfg_node["lpf_conf"]["enabled"]
                                       ? cfg_node["lpf_conf"]["enabled"].as<bool>()
-                                      : true;  // r31: 旧配置无该字段时保持开机行为
+                                      : true;  // 旧配置无该字段时保持开机行为
+  // 两路独立开关：未显式配置时继承 enabled（旧配置等同原行为）
+  lpf_conf_.serial_enabled      = cfg_node["lpf_conf"]["serial_enabled"]
+                                      ? cfg_node["lpf_conf"]["serial_enabled"].as<bool>()
+                                      : lpf_conf_.enabled;
+  lpf_conf_.ankle_enabled       = cfg_node["lpf_conf"]["ankle_enabled"]
+                                      ? cfg_node["lpf_conf"]["ankle_enabled"].as<bool>()
+                                      : lpf_conf_.enabled;
+  lpf_conf_.ankle_wc            = cfg_node["lpf_conf"]["ankle_wc"]
+                                      ? cfg_node["lpf_conf"]["ankle_wc"].as<double>()
+                                      : lpf_conf_.wc;
+  lpf_conf_.ankle_ts            = cfg_node["lpf_conf"]["ankle_ts"]
+                                      ? cfg_node["lpf_conf"]["ankle_ts"].as<double>()
+                                      : lpf_conf_.ts;
   auto paralle_list = cfg_node["lpf_conf"]["paralle_list"].as<std::vector<std::string>>();
   lpf_conf_.paralle_list        = std::set<std::string>(paralle_list.begin(), paralle_list.end());
   // r31 交接过渡：缺省/0 关闭；>0 时按该时长线性过渡
   transition_conf_.duration_s   = (cfg_node["transition_conf"] && cfg_node["transition_conf"]["duration_s"])
                                       ? cfg_node["transition_conf"]["duration_s"].as<double>()
                                       : 0.0;
+  model_label_ = cfg_node["model_label"] ? cfg_node["model_label"].as<std::string>() : std::string();
+  if (!r31_mode_ && walk_step_conf_.history_stride != 1) {
+    throw std::invalid_argument("history_stride > 1 requires r31_mode (zero-prefix history)");
+  }
   LoadModel();
   // clang-format on
+  std::cerr << "[rl_model] label=" << (model_label_.empty() ? "-" : model_label_)
+            << " file=" << onnx_conf_.policy_file;
+  for (size_t ii = 0; ii < input_shapes_.size(); ++ii) {
+    std::cerr << " input" << ii << "=[";
+    for (size_t jj = 0; jj < input_shapes_[ii].size(); ++jj) {
+      if (jj) std::cerr << ",";
+      std::cerr << input_shapes_[ii][jj];
+    }
+    std::cerr << "]";
+  }
+  for (size_t ii = 0; ii < output_shapes_.size(); ++ii) {
+    std::cerr << " output" << ii << "=[";
+    for (size_t jj = 0; jj < output_shapes_[ii].size(); ++jj) {
+      if (jj) std::cerr << ",";
+      std::cerr << output_shapes_[ii][jj];
+    }
+    std::cerr << "]";
+  }
+  std::cerr << " decimation=" << walk_step_conf_.decimation
+            << " history_stride=" << walk_step_conf_.history_stride
+            << " num_hist=" << onnx_conf_.num_hist
+            << " frame_spacing_ms=" << 1000.0 * walk_step_conf_.decimation * 0.001 * walk_step_conf_.history_stride
+            << " window_ms=" << 1000.0 * (onnx_conf_.num_hist - 1) * walk_step_conf_.decimation * 0.001 * walk_step_conf_.history_stride
+            << std::endl;
   actions_.resize(onnx_conf_.actions_size);
   observations_.resize(onnx_conf_.observations_size * onnx_conf_.num_hist);
   last_actions_.resize(onnx_conf_.actions_size);
   last_actions_.setZero();
-  propri_history_buffer_.resize(onnx_conf_.observations_size * onnx_conf_.num_hist);
+  history_len_ = (onnx_conf_.num_hist - 1) * walk_step_conf_.history_stride + 1;
+  propri_history_buffer_.resize(onnx_conf_.observations_size * history_len_);
+  propri_history_buffer_.setZero();
   loop_count_ = 0;
   low_pass_filters_.clear();
+  ankle_low_pass_filters_.clear();
   for (size_t i = 0; i < onnx_conf_.actions_size; ++i) {
     low_pass_filters_.emplace_back(lpf_conf_.wc, lpf_conf_.ts);
+    ankle_low_pass_filters_.emplace_back(lpf_conf_.ankle_wc, lpf_conf_.ankle_ts);
   }
   propri_.joint_pos.resize(onnx_conf_.actions_size);
   propri_.joint_vel.resize(onnx_conf_.actions_size);
@@ -151,6 +204,10 @@ void RLController::Init(const YAML::Node& cfg_node) {
   }
   if (cfg_node["walk_step_conf"]["diag_mode"])
     diag_mode_label_ = cfg_node["walk_step_conf"]["diag_mode"].as<std::string>();
+  else if (!model_label_.empty())
+    diag_mode_label_ = model_label_;  // 四模型按标签区分 CSV
+  else
+    diag_mode_label_ = "walk_leg";
   const int A = onnx_conf_.actions_size;
   pd_pos_des_raw_.assign(A, std::numeric_limits<double>::quiet_NaN());
   pd_pos_des_lpf_.assign(A, std::numeric_limits<double>::quiet_NaN());
@@ -387,7 +444,12 @@ void RLController::DrainDiagBuffer() {
     if (frame.session_id != diag_file_session_) {
       FinalizeDiagLogging("session_end");
       diag_file_session_ = frame.session_id;
-      const std::string diag_path = diag_log_dir_ + "/walk_diag_" + MakeTimestampString() +
+      std::string label = diag_mode_label_;
+      for (auto& ch : label) {
+        if (!std::isalnum(static_cast<unsigned char>(ch)) && ch != '_') ch = '_';
+      }
+      if (label.empty()) label = "walk_leg";
+      const std::string diag_path = diag_log_dir_ + "/walk_diag_" + label + "_" + MakeTimestampString() +
                                     "_" + std::to_string(frame.timestamp_ns) + ".csv";
       if (!diag_logger_.Open(diag_path, false, true)) {
         std::cerr << "[walk_diag] open failed: " << diag_path << std::endl;
@@ -556,7 +618,7 @@ my_ros2_proto::msg::JointCommand RLController::GetJointCmdData() {
     if (!is_parallel) {
       // 串联：位置 + 增益
       double pos_des_out = pos_des;
-      if (lpf_conf_.enabled) {
+      if (lpf_conf_.serial_enabled) {
         low_pass_filters_[ii].input(pos_des);
         pos_des_out = low_pass_filters_[ii].output();
       }
@@ -569,9 +631,9 @@ my_ros2_proto::msg::JointCommand RLController::GetJointCmdData() {
       // 并联踝：由本控制器 PD 算出目标力矩；位置/增益置 0（纯力矩通道）
       double tau_des = stiffness * (pos_des - propri_.joint_pos[ii]) + damping * (0.0 - propri_.joint_vel[ii]);
       double tau_des_out = tau_des;
-      if (lpf_conf_.enabled) {
-        low_pass_filters_[ii].input(tau_des);
-        tau_des_out = low_pass_filters_[ii].output();
+      if (lpf_conf_.ankle_enabled) {
+        ankle_low_pass_filters_[ii].input(tau_des);
+        tau_des_out = ankle_low_pass_filters_[ii].output();
       }
       pd_tau_des_raw_[ii] = tau_des;
       pd_tau_des_lpf_[ii] = tau_des_out;
@@ -742,17 +804,20 @@ void RLController::ComputeObservation() {
         low_pass_filters_[ii].init(propri_.joint_pos[ii]);
       } else {
         // parallel
-        low_pass_filters_[ii].init(0);
+        ankle_low_pass_filters_[ii].init(0);
       }
     }
 
     if (r31_mode_) {
-      // r31: 清零上一动作与历史，下面只追加一帧新观测(与训练 reset 一致)
+      // r31/100Hz: 清零上一动作与历史，下面只追加一帧新观测(与训练 reset 一致)
       last_actions_.setZero();
       for (int ii = 5 + onnx_conf_.actions_size * 2; ii < 5 + onnx_conf_.actions_size * 3; ++ii) {
         propri_obs(ii, 0) = 0.0;
       }
       propri_history_buffer_.setZero();
+      std::cerr << "[rl_history] zero-prefix reset (label="
+                << (model_label_.empty() ? std::string("-") : model_label_)
+                << " window=" << history_len_ << " frames)" << std::endl;
     } else {
       // 旧策略：当前观测的上一动作段清零后，用它填满整个历史缓冲
       for (int ii = 5 + onnx_conf_.actions_size * 2; ii < 5 + onnx_conf_.actions_size * 3; ++ii) {
@@ -765,11 +830,19 @@ void RLController::ComputeObservation() {
     is_first_frame_ = false;
   }
 
-  propri_history_buffer_.head(propri_history_buffer_.size() - onnx_conf_.observations_size) = propri_history_buffer_.tail(propri_history_buffer_.size() - onnx_conf_.observations_size);
-  propri_history_buffer_.tail(onnx_conf_.observations_size) = propri_obs.cast<float>();
+  const int obs_dim = onnx_conf_.observations_size;
+  propri_history_buffer_.head(propri_history_buffer_.size() - obs_dim) =
+      propri_history_buffer_.tail(propri_history_buffer_.size() - obs_dim);
+  propri_history_buffer_.tail(obs_dim) = propri_obs.cast<float>();
 
-  for (int ii = 0; ii < (onnx_conf_.observations_size * onnx_conf_.num_hist); ++ii) {
-    observations_[ii] = static_cast<float>(propri_history_buffer_[ii]);
+  // 100Hz: 每推理拍入一帧，ONNX 输入取 (num_hist-1)*stride+1 窗口内 [::stride] 的 66 帧，
+  // 与训练 100Hz（deque 131 帧、20ms 抽样、最新帧必含）一致；stride=1 即旧行为。
+  const int stride = walk_step_conf_.history_stride;
+  for (int hh = 0; hh < onnx_conf_.num_hist; ++hh) {
+    const int src = hh * stride * obs_dim;
+    for (int jj = 0; jj < obs_dim; ++jj) {
+      observations_[hh * obs_dim + jj] = propri_history_buffer_[src + jj];
+    }
   }
   // limit observations range
   scalar_t obs_min = -onnx_conf_.observations_clip;

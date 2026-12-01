@@ -1,0 +1,100 @@
+# F1 100 Hz 四模型部署适配（F1_X1method_100hz）
+
+本分支基于 `origin/main`（`9b20ca6`）合入 50 Hz 的特性（`origin/F1_X1method_50hz` = `d546ea4`：X 键 constant/gear、站立→行走过渡、walk_diag CSV、data_file_logger），并把 `rl_walk_leg` 改造为 **100 Hz 四模型**部署：10 ms 推理、66 帧历史按 20 ms 抽取、四组可整块注释切换的 ONNX+增益配置。
+
+## 1. 四份模型与权重
+
+| YAML 块 | 任务 | iteration | ONNX 文件 | 权重 sha256 | 增益路线 |
+|---|---|---|---|---|---|
+| `r11_6000` | TASK_20261125_569 | 6000 | `rl_walk_leg_r11_6000.onnx` | `f0303537…e58c004` | 辨识前 |
+| `r13_1500` | TASK_20261127_171 | 1500 | `rl_walk_leg_r13_1500.onnx` | `f9122f62…74cba994` | 辨识后 |
+| `r13_2000` | TASK_20261127_171 | 2000 | `rl_walk_leg_r13_2000.onnx` | `50833d48…9b126452` | 辨识后 |
+| `r14_6000` | TASK_20261130_115 | 6000 | `rl_walk_leg_r14_6000.onnx` | `161226c5…2097eb318` | 辨识后 |
+
+- 导出方式：`ActorCriticF1Equivariant.act_inference()`（含镜像对偶平均）整体入图，固定 batch 1，`input float32[1,3102]`（66 帧 × 47，最旧帧在前）、`output float32[1,12]`、opset 11。脚本：`tools/onnx_export/export_f1_equivariant_onnx.py`。
+- 数值对齐（PyTorch vs onnxruntime 1.23.2，34 组输入含全零/±100 边界）：最大绝对差 9.2e-5 ~ 1.8e-4，对应缩放相对差 ≤2e-5；每份 ONNX 旁有 `.export.json` 记录。
+- 血缘提醒：`r13_1500/2000` 属 TASK_20261127_171（该任务余额中断在 3400），其 sidecar 为事后重建、`parent: null`；r13 正式验收权重是 TASK_20261127_488，不在本四模型内。r11 为辨识前物理模型（`identification_sha256: null`）。
+
+## 2. 增益与姿态
+
+顺序：`hip_pitch / hip_roll / hip_yaw / knee_pitch / ankle_pitch / ankle_roll`（左右同值，写入 YAML 时各重复两遍）。
+
+| 路线 | Kp | Kd |
+|---|---|---|
+| 辨识前（r11） | `[65, 88, 100, 81, 40, 100]` | `[6.5, 6.5, 13, 6.5, 1.5, 5.5]` |
+| 辨识后（r13/r14） | `[70, 70, 90, 90, 60, 45]` | `[9.5, 9.0, 4.2, 7.0, 4.3, 2.3]` |
+
+`init_state = [-0.28649936, 0, 0, 0.49, -0.20350064, 0]`（四模型共用）；`action_scale 0.5`；obs_scales lin 2 / ang 1 / dof_pos 1 / dof_vel 0.05 / quat 1；`cycle_time 0.7`；`cmd_threshold 0.05`；clip 100/100。
+
+## 3. 切换方法
+
+`src/module/control_module/cfg/rl_x1.yaml`（及 `rl_x1_sim.yaml`）的 `rl_walk_leg` 下有四组模型块，**整块注释切换**：
+
+```yaml
+    # --- 组 1: r11_6000（辨识前增益） ---
+    # model_label: r11_6000
+    # policy_file: cfg/control_module/policy/rl_walk_leg_r11_6000.onnx
+    # stiffness: ...
+    ...
+    # --- 组 4: r14_6000（辨识后增益） ---
+    model_label: r14_6000
+    policy_file: cfg/control_module/policy/rl_walk_leg_r14_6000.onnx
+    stiffness: ...
+    damping: ...
+```
+
+启用哪组就把该组四行取消注释、把当前组注释掉；安装后 cfg 位于 `build/install/bin/cfg/control_module/`。离线验收可用 `tools/offline_replay/set_model.py --yaml <cfg> --model r14_6000` 自动切换（只改写未注释的有效行）。
+
+## 4. 100 Hz 时序与历史取帧
+
+- 底层 1 kHz（`control_frequecy: 1000`），`decimation: 10` → 每 10 ms 推理一次。
+- 历史缓冲 `(num_hist-1)*history_stride+1 = 131` 帧：每推理拍 append 一帧，ONNX 输入取 `[::2]` 共 66 帧，帧距 20 ms、窗口 1.30 s、最新帧必含 —— 与训练 `f1_target_speed_ramp_100hz`（deque 131 帧、`[::2]`）一致。
+- 进入/重入行走时历史清零（零前缀，含上一动作段）并相位归零，随后首帧强制推理（对齐训练 reset）。
+- 相位按策略步推进（0.01 s/拍），指令范数 ≤ `cmd_threshold` 或超时时归零。
+- 启动日志示例（每个模型一条）：
+
+```
+[rl_model] label=r14_6000 file=cfg/control_module/policy/rl_walk_leg_r14_6000.onnx input0=[1,3102] output0=[1,12] decimation=10 history_stride=2 num_hist=66 frame_spacing_ms=20 window_ms=1300
+```
+
+## 5. 滤波
+
+- 串联位置 LPF 与并联踝力矩 LPF 拆成两路独立开关：`lpf_conf.serial_enabled` / `lpf_conf.ankle_enabled`（未配置时继承 `enabled`），并可分别给 `wc/ts` 与 `ankle_wc/ankle_ts`。
+- 四模型配置默认两路全关（100 Hz 训练无显式滤波）。辨识版训练侧踝力矩 7 ms 低通是否上机启用需单独确认；`ankle_wc: 142.857`（≈1/7 ms）仅作开启时的参考值。
+
+## 6. X 键与站走重入（沿用 50 Hz）
+
+- `joy_x1.yaml` 的 `walk_cmd_source: constant|gear`：X（button 2）进入行走，constant 模式固定 `linear-x: 0.4`，gear 模式按摇杆档位；再按 X 退出（发零速 + `/stand_mode`）；`cmd_timeout_s: 0.25` 超时清零；`/walk_leg_active` 本地状态确认与 `/walk_joystick_source` 发布沿用 50 Hz 实现。
+- 站走重入：`RestartController` 清零历史/相位 + 首帧强制推理，交接过渡 `duration_s: 0.3`（串联位置/Kp/Kd 线性过渡；并联踝增益降到 0 期间保持站立位置目标并引入策略力矩）。
+
+## 7. 构建（tare-codex 服务器）
+
+- 环境：conda `/home/robot/Anaconda/envs/F1/ros_humble`（rclcpp 16.0.18）；`AMENT_PREFIX_PATH`/`CMAKE_PREFIX_PATH`/`PKG_CONFIG_PATH`/`LD_LIBRARY_PATH` 指向该 env；AimRT v1.7.0（FetchContent）；编译参数 `-DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DPython3_EXECUTABLE=$R/bin/python3 -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -Wno-error=pedantic"`。
+- 构建结果：`BUILD_RC=0`（增量），产物 `build/install/bin/aimrt_main`、`libpkg1.so`、`cfg/control_module/policy/rl_walk_leg_r*_*.onnx` 均已安装。
+- 服务器运行注意：仓库预编译 `libruckig.so` 需 GLIBC 2.32+（本机 2.31），离线回放在 `LD_LIBRARY_PATH` 前置一个仅含本机编译同 SONAME 的隔离目录（`/usr/local/lib/libruckig.so`，GLIBC≤2.15）解决；**不改动部署产物本身**，真机环境按原有库使用。
+
+## 8. 离线回放验收（服务器，ControlModule-only）
+
+方法：`tools/offline_replay/` —— `replay_100hz.yaml` 只加载 ControlModule；`replay_feeder_100hz.py` 以 ROS2 发布 `/joint_states`、`/imu/data`、`/cmd_vel_limiter` 并按 0.2 s zero → 1.4 s stand → 2.6 s walk(0.4 m/s) → 4.2 s stand（退出）→ 5.6 s walk（重入）触发模式，采集 `/joint_cmd`；`run_acceptance.sh` 逐模型切换 YAML 并收集 `walk_diag` CSV；`analyze_replay_acceptance.py` 出 `acceptance_summary.json`。
+
+结果（2026-12-01，四模型全部 `pass`）：
+
+| 检查项 | r11_6000 | r13_1500 | r13_2000 | r14_6000 |
+|---|---|---|---|---|
+| 启动日志 label/ONNX/shape/20ms/1.3s | ✅ | ✅ | ✅ | ✅ |
+| 增益映射（8 串联=kp/kd；4 踝=0/0） | ✅ | ✅ | ✅ | ✅ |
+| `/joint_cmd` 更新节拍 | 10.62 ms | 10.27 ms | 10.34 ms | 10.51 ms |
+| walk_diag 会话数 / 节拍 / 标签 | 2 / 10.00 ms / 对 | 2 / 10.00 ms / 对 | 2 / 10.00 ms / 对 | 2 / 10.00 ms / 对 |
+| 零前缀历史复位（进入+重入） | 2 次 | 2 次 | 2 次 | 2 次 |
+
+说明：`walk_diag` 会话一为首次进入行走（~1.6 s / 160 行），会话二为重入（~2.5 s / 252 行）；每会话首行时间戳间隔均值 9.99–10.00 ms，即 100 Hz 推理节拍。
+
+**X 键 constant/gear 的实测限制**：Joy 模块经 SDL2 读取物理手柄，服务器无输入设备访问权限（`/dev/uinput` 仅 root、robot 不在 input 组、sudo 需密码），无法在服务器上伪造手柄事件；X 键路径代码与 50 Hz 分支完全相同（merge 未改动），需在真机（用户操作）完成 constant/gear 两模式与 X 退出确认。
+
+## 9. 已知边界
+
+- 四模型为单实例切换（同一时间只加载一个模型）；四组配置并列保留，整块注释切换。
+- r13 候选权重来自中断任务 171，sidecar 事后重建；导出日志与本表已注明。
+- 训练侧辨识参数（armature/摩擦/纯延迟）不上真机；真机使用实际反馈与指令时序。
+- 离线回放的反馈为脚本化关节跟随，用于管线/增益/时序验证，不评价行走质量。
+- 服务器 glibc 2.31 与预编译 ruckig 的兼容处理仅作用于离线回放脚本，不影响部署产物。

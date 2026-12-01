@@ -55,6 +55,7 @@ class RLController : public ControllerBase {
   struct WalkStepConf {
     double action_scale;
     int decimation;
+    int history_stride;  // 100Hz: 每 history_stride 个推理拍入一次观测历史(2 => 20ms)
     double cycle_time;
     bool sw_mode;
     double cmd_threshold;
@@ -83,7 +84,11 @@ class RLController : public ControllerBase {
   struct LPFConf {
     double wc;
     double ts;
-    bool enabled = true;  // r31: 配置缺省时保持旧行为(开启)；显式 false 则直通
+    bool enabled = true;  // 兼容字段：未单独配置 serial/ankle 时作为两路默认
+    bool serial_enabled = true;   // 串联关节位置目标 LPF
+    bool ankle_enabled = true;    // 并联踝力矩 LPF（辨识版训练侧为 7ms 低通，上机单独确认）
+    double ankle_wc = 100.0;      // 踝力矩 LPF 截止频率（缺省同 wc）
+    double ankle_ts = 0.001;      // 踝力矩 LPF 采样周期（缺省同 ts）
     std::set<std::string> paralle_list;
   } lpf_conf_;
 
@@ -113,6 +118,7 @@ class RLController : public ControllerBase {
   vector_t last_actions_;
   // vector_t propri_history_buffer_;
   Eigen::Matrix<float, Eigen::Dynamic, 1> propri_history_buffer_;
+  int history_len_{0};  // (num_hist-1)*history_stride+1：每推理拍 append 一帧，取 [::stride]
   struct Proprioception {
     vector_t joint_pos;
     vector_t joint_vel;
@@ -126,10 +132,12 @@ class RLController : public ControllerBase {
 
   // other
   int64_t loop_count_;
-  double phase_time_{0.0};  // r31: 相位按策略步累计(20ms/步)，站立时清零
-  bool r31_mode_{false};    // 仅 r31 配置启用：步进相位 + 进入/重入清零历史单帧
+  double phase_time_{0.0};  // r31/100Hz: 相位按策略步累计，站立时清零
+  bool r31_mode_{false};    // 步进相位 + 进入/重入清零历史(零前缀)；100Hz 四模型沿用
+  std::string model_label_;  // 启动日志/CSV 标识（如 r14_6000），缺省空
   bool force_infer_{false}; // 重入后首个周期强制先做观测初始化+推理
-  std::vector<digital_lp_filter<double>> low_pass_filters_;
+  std::vector<digital_lp_filter<double>> low_pass_filters_;        // 串联位置 LPF
+  std::vector<digital_lp_filter<double>> ankle_low_pass_filters_;  // 并联踝力矩 LPF
   std::atomic_bool is_first_frame_{true};
 
   // ===================== walk_diag CSV（按 50Hz 推理拍采样，后台线程写盘） =====================
