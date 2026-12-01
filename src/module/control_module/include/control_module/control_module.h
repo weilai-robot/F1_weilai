@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <future>
 #include <memory>
 #include <set>
 #include <atomic>
@@ -30,6 +31,7 @@ class ControlModule : public aimrt::ModuleBase {
 
  private:
   bool MainLoop();
+  void UpdateRlLoggingState(const std::string& state_name);
 
  private:
   aimrt::CoreRef core_;
@@ -37,6 +39,8 @@ class ControlModule : public aimrt::ModuleBase {
 
   std::vector<aimrt::channel::SubscriberRef> subs_;
   aimrt::channel::PublisherRef joint_cmd_pub_;
+  aimrt::channel::PublisherRef walk_active_pub_;
+  std::atomic<JoystickCmdSource> joystick_cmd_source_{JoystickCmdSource::kUnknown};
 
   StateMachine state_machine_;
   std::set<std::string> trigger_topics_;//// 添加重复的 trigger_topic 会报错，这里用 set 来存储
@@ -50,6 +54,8 @@ class ControlModule : public aimrt::ModuleBase {
   int32_t rt_priority_{};  // rl_control_pub_thread 实时优先级（SCHED_FIFO）
   int32_t bind_cpu_{};     // rl_control_pub_thread 绑核
   std::atomic_bool run_flag_{true};
+  std::promise<void> main_loop_done_;
+  std::future<void> main_loop_done_future_;
   time_point<high_resolution_clock> last_trigger_time_;
   // 触发器回调只提交"切换请求"；状态机切换+控制器复位在控制线程内完成，避免与控制循环数据竞争
   std::mutex pending_mutex_;

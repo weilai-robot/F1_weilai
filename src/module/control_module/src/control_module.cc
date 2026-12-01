@@ -1,12 +1,17 @@
 #include "control_module/control_module.h"
 
 #include <pthread.h>
+#include <cmath>
+#include <stdexcept>
+#include <algorithm>
 
 #include "aimrt_module_ros2_interface/channel/ros2_channel.h"
 #include "control_module/global.h"
 #include "internal/common_utils.h"
 #include <std_msgs/msg/float32.hpp>
 #include <std_msgs/msg/float64_multi_array.hpp>
+#include <std_msgs/msg/bool.hpp>
+#include <std_msgs/msg/string.hpp>
 
 namespace xyber_x1_infer::rl_control_module {
 
@@ -39,7 +44,13 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
           [this, trigger_topic](const std::shared_ptr<const std_msgs::msg::Float32>& msg) {
             // 多个触发订阅共享 last_trigger_time_：节流判断与入队都在 pending_mutex_ 内原子完成
             std::lock_guard<std::mutex> lock(pending_mutex_);
-            if (Throttler(high_resolution_clock::now(), last_trigger_time_, milliseconds(1000))) {
+            const bool stop = trigger_topic == "/stand_mode" || trigger_topic == "/idle_mode" ||
+                              trigger_topic == "/keep_mode";
+            const bool walk = trigger_topic == "/walk_mode";
+            // 停止请求优先于尚未执行的行走请求，不受行走触发节流影响。
+            if (stop || (pending_events_.empty() &&
+                         (walk || Throttler(high_resolution_clock::now(), last_trigger_time_, milliseconds(1000))))) {
+              if (stop) pending_events_.clear();
               pending_events_.push_back(trigger_topic);
               pending_switch_ = true;
             }
@@ -91,6 +102,15 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
           }
         });
 
+      subs_.push_back(core_.GetChannelHandle().GetSubscriber("/walk_joystick_source"));
+      ret &= aimrt::channel::Subscribe<std_msgs::msg::String>(
+          subs_.back(), [this](const std::shared_ptr<const std_msgs::msg::String>& msg) {
+            JoystickCmdSource source = JoystickCmdSource::kUnknown;
+            if (msg->data == "constant") source = JoystickCmdSource::kConstant;
+            if (msg->data == "gear") source = JoystickCmdSource::kGear;
+            joystick_cmd_source_.store(source);
+          });
+
       subs_.push_back(core_.GetChannelHandle().GetSubscriber(cfg_node["sub_imu_data_name"].as<std::string>()));
       ret &= aimrt::channel::Subscribe<sensor_msgs::msg::Imu>(subs_.back(), 
         [this](const std::shared_ptr<const sensor_msgs::msg::Imu>& msg) {
@@ -120,10 +140,35 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
             controller.second->SetJointStateData(temp_msg, joint_state_index_map_);
           }
         });
+
+      // 电机层指令/反馈（dcu actuator_debug=true 时发布；walk_diag 记录电机侧扭矩）
+      const std::string actuator_cmd_topic =
+          cfg_node["sub_actuator_cmd_name"] ? cfg_node["sub_actuator_cmd_name"].as<std::string>() : "/actuator_cmd";
+      const std::string actuator_state_topic =
+          cfg_node["sub_actuator_state_name"] ? cfg_node["sub_actuator_state_name"].as<std::string>() : "/actuator_states";
+      subs_.push_back(core_.GetChannelHandle().GetSubscriber(actuator_cmd_topic));
+      ret &= aimrt::channel::Subscribe<my_ros2_proto::msg::JointCommand>(
+          subs_.back(),
+          [this](const std::shared_ptr<const my_ros2_proto::msg::JointCommand>& msg) {
+            for (const auto& controller : controller_map_) {
+              controller.second->SetActuatorCmdData(*msg);
+            }
+          });
+      subs_.push_back(core_.GetChannelHandle().GetSubscriber(actuator_state_topic));
+      ret &= aimrt::channel::Subscribe<sensor_msgs::msg::JointState>(
+          subs_.back(),
+          [this](const std::shared_ptr<const sensor_msgs::msg::JointState>& msg) {
+            for (const auto& controller : controller_map_) {
+              controller.second->SetActuatorStateData(*msg);
+            }
+          });
+      AIMRT_INFO("Subscribed actuator topics: {} , {}", actuator_cmd_topic, actuator_state_topic);
       AIMRT_CHECK_ERROR_THROW(ret, "Subscribe failed.");
 
       // 控制器发布
       joint_cmd_pub_ = core_.GetChannelHandle().GetPublisher(cfg_node["pub_joint_cmd_name"].as<std::string>());
+      walk_active_pub_ = core_.GetChannelHandle().GetPublisher("/walk_leg_active");
+      aimrt::channel::RegisterPublishType<std_msgs::msg::Bool>(walk_active_pub_);
       executor_ = core_.GetExecutorManager().GetExecutor("rl_control_pub_thread");
       AIMRT_CHECK_ERROR_THROW(executor_, "Can not get executor 'rl_control_pub_thread'.");
       aimrt::channel::RegisterPublishType<my_ros2_proto::msg::JointCommand>(joint_cmd_pub_);
@@ -140,7 +185,12 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
 bool ControlModule::Start() {
   AIMRT_INFO("thread safe [{}]", executor_.ThreadSafe());
   try {
-    executor_.Execute([this]() { MainLoop(); });
+    auto done = main_loop_done_.get_future();
+    executor_.Execute([this]() {
+      MainLoop();
+      main_loop_done_.set_value();
+    });
+    main_loop_done_future_ = std::move(done);
     AIMRT_INFO("Started succeeded.");
   } catch (const std::exception& e) {
     AIMRT_ERROR("Start failed, {}", e.what());
@@ -149,9 +199,33 @@ bool ControlModule::Start() {
   return true;
 }
 
-void ControlModule::Shutdown() { run_flag_.store(false); }
+void ControlModule::Shutdown() {
+  run_flag_.store(false);
+  if (main_loop_done_future_.valid()) main_loop_done_future_.wait();
+}
+
+// walk_diag 触发：按当前状态里激活的 RL 控制器设置日志开关（进入 r31 行走开、退出关）
+void ControlModule::UpdateRlLoggingState(const std::string& state_name) {
+  const auto active_controller_names = state_machine_.GetCurrentControllerNames();
+  int active_rl_count = 0;
+  for (auto& [name, controller] : controller_map_) {
+    auto rl_controller = std::dynamic_pointer_cast<RLController>(controller);
+    if (!rl_controller) {
+      continue;
+    }
+    const bool active =
+        std::find(active_controller_names.begin(), active_controller_names.end(), name) !=
+        active_controller_names.end();
+    rl_controller->SetLoggingActive(active);
+    if (active) {
+      ++active_rl_count;
+    }
+  }
+  AIMRT_INFO("[Diag Trigger] State '{}': {} active RL controller(s)", state_name, active_rl_count);
+}
 
 bool ControlModule::MainLoop() {
+  bool success = true;
   try {
     AIMRT_INFO("Start MainLoop.");
     // 设置线程实时属性（参数从 yaml 配置读取，与 dcu 模块同模式）
@@ -168,6 +242,8 @@ bool ControlModule::MainLoop() {
     cmd_msg.effort.resize(joint_cmd_index_map_.size(), 0.0);
     cmd_msg.damping.resize(joint_cmd_index_map_.size(), 0.0);
     cmd_msg.stiffness.resize(joint_cmd_index_map_.size(), 0.0);
+    std::vector<RLController*> active_rl_controllers;
+    active_rl_controllers.reserve(controller_map_.size());
 
     while (run_flag_) {
       next_iteration_time += period;
@@ -194,6 +270,9 @@ bool ControlModule::MainLoop() {
         }
         for (const auto& ev : events) {
           if (state_machine_.OnEvent(ev)) {
+            const auto state = state_machine_.GetCurrentState();
+            // 速度来源统一走 /cmd_vel_limiter（joy_stick_module 的 walk_cmd_source: constant|gear）；
+            // 此处不再注入固定速度。行走重入不沿用旧指令由 RLController::RestartController 清零负责。
             auto names = state_machine_.GetCurrentControllerNames();
             for (const auto& n : names) {
               controller_map_[n]->RestartController();
@@ -202,7 +281,17 @@ bool ControlModule::MainLoop() {
             for (const auto& n : names) {
               controller_map_[n]->SetTransitionStartCommand(prev_cmd, freq_);
             }
-            AIMRT_INFO("Trigger event: [{}] -> {}", ev, state_machine_.GetCurrentState());
+            UpdateRlLoggingState(state);
+            active_rl_controllers.clear();
+            for (const auto& name : names) {
+              if (auto* rl = dynamic_cast<RLController*>(controller_map_[name].get())) {
+                active_rl_controllers.push_back(rl);
+              }
+            }
+            std_msgs::msg::Bool walk_active;
+            walk_active.data = state == "walk_leg";
+            aimrt::channel::Publish<std_msgs::msg::Bool>(walk_active_pub_, walk_active);
+            AIMRT_INFO("Trigger event: [{}] -> {}", ev, state);
           }
         }
       }
@@ -223,13 +312,21 @@ bool ControlModule::MainLoop() {
         }
       }
       aimrt::channel::Publish<my_ros2_proto::msg::JointCommand>(joint_cmd_pub_, cmd_msg);
+      for (auto* controller : active_rl_controllers) {
+        controller->RecordPublishedCommand(cmd_msg, joint_cmd_index_map_, joystick_cmd_source_.load());
+      }
     }
     AIMRT_INFO("Exit MainLoop.");
   } catch (const std::exception& e) {
     AIMRT_ERROR("Exit MainLoop with exception, {}", e.what());
-    return false;
+    success = false;
   }
-  return true;
+  for (const auto& entry : controller_map_) {
+    if (auto* rl = dynamic_cast<RLController*>(entry.second.get())) {
+      rl->StopLoggingWorker();
+    }
+  }
+  return success;
 }
 
 }  // namespace xyber_x1_infer::rl_control_module

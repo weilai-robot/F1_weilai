@@ -1,18 +1,28 @@
 #pragma once
 #include <onnxruntime/onnxruntime_cxx_api.h>
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <set>
-#include <atomic>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <vector>
 
 #include "control_module/controller_base.h"
+#include "control_module/data_file_logger.h"
 #include "control_module/rotation_tools.h"
 
 namespace xyber_x1_infer::rl_control_module {
 
+enum class JoystickCmdSource { kUnknown, kConstant, kGear };
+
 class RLController : public ControllerBase {
  public:
   RLController(const bool use_sim_handles);
-  ~RLController() = default;
+  ~RLController() override;
 
   void Init(const YAML::Node &cfg_node) override;
   void RestartController() override;
@@ -21,11 +31,25 @@ class RLController : public ControllerBase {
   my_ros2_proto::msg::JointCommand GetJointCmdData() override;
   void SetTransitionStartCommand(const my_ros2_proto::msg::JointCommand &prev_cmd, int32_t freq) override;
 
+  // walk_diag CSV：控制线程仅采样入队，后台线程写盘（进入 r31 行走触发，退出/达上限关闭）
+  void SetLoggingActive(bool active);
+  void RecordPublishedCommand(const my_ros2_proto::msg::JointCommand &cmd,
+                              const std::unordered_map<std::string, int> &joint_indices,
+                              JoystickCmdSource joystick_cmd_source);
+  void StopLoggingWorker();
+
  private:
   void LoadModel();
   void UpdateStateEstimation();
   void ComputeObservation();
   void ComputeActions();
+  void StartLoggingWorker();
+  void LoggingWorkerLoop();
+  void DrainDiagBuffer();
+  void FinalizeDiagLogging(const char *reason);
+  bool EnqueueDiagFrame(const my_ros2_proto::msg::JointCommand &cmd,
+                        const std::unordered_map<std::string, int> &joint_indices,
+                        JoystickCmdSource joystick_cmd_source);
 
  private:
   struct WalkStepConf {
@@ -34,6 +58,7 @@ class RLController : public ControllerBase {
     double cycle_time;
     bool sw_mode;
     double cmd_threshold;
+    double cmd_timeout_s;
   } walk_step_conf_;
 
   struct ObsScales {
@@ -91,9 +116,12 @@ class RLController : public ControllerBase {
   struct Proprioception {
     vector_t joint_pos;
     vector_t joint_vel;
+    vector_t joint_effort;
     vector3_t base_ang_vel;
     vector3_t base_euler_xyz;
     vector3_t projected_gravity;
+    quaternion_t imu_quat;
+    vector3_t imu_accel;
   } propri_;
 
   // other
@@ -103,6 +131,86 @@ class RLController : public ControllerBase {
   bool force_infer_{false}; // 重入后首个周期强制先做观测初始化+推理
   std::vector<digital_lp_filter<double>> low_pass_filters_;
   std::atomic_bool is_first_frame_{true};
+
+  // ===================== walk_diag CSV（按 50Hz 推理拍采样，后台线程写盘） =====================
+  struct DiagFrame {
+    int64_t timestamp_ns{0};
+    uint64_t session_id{0};
+    JoystickCmdSource joystick_cmd_source{JoystickCmdSource::kUnknown};
+    double phase_sin{0.0};
+    double phase_cos{0.0};
+    double cmd_linear_x{0.0};
+    double cmd_linear_y{0.0};
+    double cmd_angular_z{0.0};
+    double base_euler_x{0.0};
+    double base_euler_y{0.0};
+    double base_euler_z{0.0};
+    double base_ang_vel_x{0.0};
+    double base_ang_vel_y{0.0};
+    double base_ang_vel_z{0.0};
+    double imu_quat_w{0.0};
+    double imu_quat_x{0.0};
+    double imu_quat_y{0.0};
+    double imu_quat_z{0.0};
+    double imu_gyro_x{0.0};
+    double imu_gyro_y{0.0};
+    double imu_gyro_z{0.0};
+    double imu_accel_x{0.0};
+    double imu_accel_y{0.0};
+    double imu_accel_z{0.0};
+    int clip_count{0};
+    std::vector<float> actions;
+    std::vector<double> joint_pos;
+    std::vector<double> joint_vel;
+    std::vector<double> joint_effort;
+    std::vector<double> pos_des_raw;  // r31 目标（滤波前）
+    std::vector<double> pos_des_lpf;  // r31 目标（滤波后）
+    std::vector<double> tau_des_raw;
+    std::vector<double> tau_des_lpf;
+    std::vector<double> pub_pos;      // 过渡后实际发布的位置
+    std::vector<double> pub_kp;
+    std::vector<double> pub_kd;
+    std::vector<double> pub_eff;
+    std::vector<int> is_parallel;
+    // 电机侧力矩（来自 /actuator_cmd、/actuator_states）
+    std::vector<std::string> actuator_names;
+    std::vector<double> actuator_cmd_effort;
+    std::vector<double> actuator_state_effort;
+  };
+
+  std::thread log_worker_thread_;
+  std::atomic_bool log_worker_running_{false};
+  std::atomic_bool log_worker_started_{false};
+
+  DataFileLogger diag_logger_;
+  bool diag_logging_enabled_{false};
+  bool diag_logging_triggered_{false};
+  bool diag_pending_frame_{false};
+  uint64_t diag_next_session_{0};  // 控制线程持有
+  std::atomic<uint64_t> diag_active_session_{0};
+  uint64_t diag_file_session_{0};  // 写盘线程持有
+  int diag_log_count_{0};
+  int diag_log_max_count_{0};
+  std::string diag_log_dir_;
+  std::string diag_mode_label_{"walk_leg"};
+  std::vector<std::string> diag_file_actuator_names_;  // 开文件时冻结的电机列名
+  std::atomic_size_t diag_dropped_count_{0};
+
+  std::vector<DiagFrame> diag_ring_;
+  std::atomic<size_t> diag_write_idx_{0};
+  std::atomic<size_t> diag_read_idx_{0};
+
+  std::vector<double> pd_pos_des_raw_;
+  std::vector<double> pd_pos_des_lpf_;
+  std::vector<double> pd_tau_des_raw_;
+  std::vector<double> pd_tau_des_lpf_;
+  std::vector<int> pd_is_parallel_;
+
+  double obs_phase_sin_{0.0};
+  double obs_phase_cos_{1.0};
+  double obs_cmd_linear_x_{0.0};
+  double obs_cmd_linear_y_{0.0};
+  double obs_cmd_angular_z_{0.0};
 };
 
 }  // namespace xyber_x1_infer::rl_control_module

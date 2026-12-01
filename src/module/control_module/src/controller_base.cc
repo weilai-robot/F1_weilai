@@ -7,6 +7,7 @@ ControllerBase::ControllerBase(const bool use_sim_handles): use_sim_handles_(use
 void ControllerBase::SetCmdData(const geometry_msgs::msg::Twist joy_data) {
   std::lock_guard<std::shared_mutex> lock(joy_mutex_);
   joy_data_ = joy_data;
+  joy_command_time_ = std::chrono::steady_clock::now();
 }
 
 void ControllerBase::SetImuData(const sensor_msgs::msg::Imu imu_data) {
@@ -22,6 +23,18 @@ void ControllerBase::SetJointStateData(const sensor_msgs::msg::JointState joint_
     joint_state_data_.velocity[ii] = joint_state_data.velocity[joint_state_index_map_.at(joint_names_[ii])];
     joint_state_data_.effort[ii] = joint_state_data.effort[joint_state_index_map_.at(joint_names_[ii])];
   }
+}
+
+void ControllerBase::SetActuatorCmdData(const my_ros2_proto::msg::JointCommand actuator_cmd_data) {
+  std::lock_guard<std::shared_mutex> lock(actuator_state_mutex_);
+  actuator_names_ = actuator_cmd_data.name;
+  actuator_cmd_data_ = actuator_cmd_data;
+}
+
+void ControllerBase::SetActuatorStateData(const sensor_msgs::msg::JointState actuator_state_data) {
+  std::lock_guard<std::shared_mutex> lock(actuator_state_mutex_);
+  actuator_names_ = actuator_state_data.name;
+  actuator_state_data_ = actuator_state_data;
 }
 
 std::vector<std::string> ControllerBase::GetJointList() {

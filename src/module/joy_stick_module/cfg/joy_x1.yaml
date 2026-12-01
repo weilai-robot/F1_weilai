@@ -1,5 +1,10 @@
 freq: 20   # 数据发布频率，单位：Hz
 
+# walk 速度来源（按 X 进入 walk 后生效，两段配置同时保留，改这一行并重启即可切换）：
+#   constant : 固定速度指令（下方 constant_velocity 段生效；进 walk 即匀速直行，摇杆无效）
+#   gear     : 摇杆档位遥控（下方 gear_mode 段生效；推过死区=档位速度、回中=0）
+walk_cmd_source: constant
+
 float_pubs:
   - topic_name: /idle_mode
     buttons: [7]
@@ -16,22 +21,27 @@ float_pubs:
   - topic_name: /plan_mode
     buttons: [5]
 
-# Twist twist
-#         Vector3  linear
-#                 float64 x
-#                 float64 y
-#                 float64 z
-#         Vector3  angular
-#                 float64 x
-#                 float64 y
-#                 float64 z
+# 摇杆/固定速度输入 → /cmd_vel（同时经限幅发布 /cmd_vel_limiter，ControlModule 监听后者）。
+# buttons 为空：仅当 X 切到 walk 模式时持续发布；再按 X 或回站立清零。
 twist_pubs:
   - topic_name: /cmd_vel
-    buttons: [4]
+    buttons: []
     axis:
       linear-x: 1
       linear-y: 0
       angular-z: 3
-    # twist的线速度和角速度限制
     velocity_limit_lb: [-0.5, -0.3, -0.5]
     velocity_limit_ub: [0.5, 0.3, 0.5]
+    # walk_cmd_source=constant 生效段
+    constant_velocity:
+      linear-x: 0.4
+    # walk_cmd_source=gear 生效段（推过死区=档位速度，回中=0）
+    gear_mode:
+      enabled: true
+      deadzone: 0.2
+      x_scale: 0.25
+      x_neg_scale: 0.0
+      y_scale: 0.15
+      y_neg_scale: 0.15
+      z_scale: 0.2
+      z_neg_scale: 0.2

@@ -4,12 +4,57 @@
 #include <cmath>
 #include <algorithm>
 #include <unordered_map>
+#include <chrono>
+#include <cstdint>
+#include <ctime>
+#include <filesystem>
+#include <limits>
+#include <sstream>
+#include <stdexcept>
+#include <string_view>
 
 namespace xyber_x1_infer::rl_control_module {
+
+namespace {
+
+constexpr size_t kDiagRingCapacity = 256;
+constexpr auto kLogWorkerPollInterval = std::chrono::milliseconds(1);
+constexpr auto kLogFlushInterval = std::chrono::milliseconds(200);
+
+bool IsLegActuator(const std::string& name) {
+  return name.find("_hip_") != std::string::npos ||
+         name.find("_knee_") != std::string::npos ||
+         name.find("_ankle_") != std::string::npos;
+}
+
+// 踝并联电机：软件下发 effort；髋/膝串联：下发位置，目标力矩记 0
+bool IsParallelLegActuator(const std::string& name) {
+  return name.find("_ankle_") != std::string::npos;
+}
+
+std::string MakeTimestampString() {
+  auto now = std::chrono::system_clock::now();
+  auto time_t_now = std::chrono::system_clock::to_time_t(now);
+  std::tm tm_now{};
+#ifdef _WIN32
+  localtime_s(&tm_now, &time_t_now);
+#else
+  localtime_r(&time_t_now, &tm_now);
+#endif
+  char time_buf[64];
+  std::strftime(time_buf, sizeof(time_buf), "%Y%m%d_%H%M%S", &tm_now);
+  return time_buf;
+}
+
+}  // namespace
 
 RLController::RLController(const bool use_sim_handles)
     : ControllerBase(use_sim_handles),
       memory_info_(Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault)) {
+}
+
+RLController::~RLController() {
+  StopLoggingWorker();
 }
 
 void RLController::Init(const YAML::Node& cfg_node) {
@@ -41,6 +86,10 @@ void RLController::Init(const YAML::Node& cfg_node) {
   walk_step_conf_.cycle_time    = cfg_node["walk_step_conf"]["cycle_time"].as<double>();
   walk_step_conf_.sw_mode       = cfg_node["walk_step_conf"]["sw_mode"].as<bool>();
   walk_step_conf_.cmd_threshold = cfg_node["walk_step_conf"]["cmd_threshold"].as<double>();
+  walk_step_conf_.cmd_timeout_s = cfg_node["walk_step_conf"]["cmd_timeout_s"].as<double>(0.0);
+  if (!std::isfinite(walk_step_conf_.cmd_timeout_s) || walk_step_conf_.cmd_timeout_s < 0.0) {
+    throw std::invalid_argument("cmd_timeout_s must be finite and nonnegative");
+  }
   // r31 显式开关：缺省 false，旧策略(如 rl_walk_leg_shoulder)保持原相位/历史逻辑
   r31_mode_ = cfg_node["walk_step_conf"]["r31_mode"]
                   ? cfg_node["walk_step_conf"]["r31_mode"].as<bool>()
@@ -88,15 +137,58 @@ void RLController::Init(const YAML::Node& cfg_node) {
   }
   propri_.joint_pos.resize(onnx_conf_.actions_size);
   propri_.joint_vel.resize(onnx_conf_.actions_size);
+  propri_.joint_effort.resize(onnx_conf_.actions_size);
+
+  // ---- walk_diag CSV 初始化（进入 r31 行走触发、后台线程写盘）----
+  diag_log_dir_ = "test_logs/data_csv";
+  std::filesystem::create_directories(diag_log_dir_);
+  if (cfg_node["walk_step_conf"]["diag_max_duration_s"]) {
+    diag_log_max_count_ = static_cast<int>(
+        cfg_node["walk_step_conf"]["diag_max_duration_s"].as<double>() *
+        (1000 / walk_step_conf_.decimation));
+  } else {
+    diag_log_max_count_ = 600 * (1000 / walk_step_conf_.decimation);  // 兜底 600s
+  }
+  if (cfg_node["walk_step_conf"]["diag_mode"])
+    diag_mode_label_ = cfg_node["walk_step_conf"]["diag_mode"].as<std::string>();
+  const int A = onnx_conf_.actions_size;
+  pd_pos_des_raw_.assign(A, std::numeric_limits<double>::quiet_NaN());
+  pd_pos_des_lpf_.assign(A, std::numeric_limits<double>::quiet_NaN());
+  pd_tau_des_raw_.assign(A, std::numeric_limits<double>::quiet_NaN());
+  pd_tau_des_lpf_.assign(A, std::numeric_limits<double>::quiet_NaN());
+  pd_is_parallel_.assign(A, 0);
+  diag_ring_.resize(kDiagRingCapacity);
+  for (auto& frame : diag_ring_) {
+    frame.actions.resize(A);
+    frame.joint_pos.resize(A);
+    frame.joint_vel.resize(A);
+    frame.joint_effort.resize(A);
+    frame.pos_des_raw.resize(A);
+    frame.pos_des_lpf.resize(A);
+    frame.tau_des_raw.resize(A);
+    frame.tau_des_lpf.resize(A);
+    frame.pub_pos.resize(A);
+    frame.pub_kp.resize(A);
+    frame.pub_kd.resize(A);
+    frame.pub_eff.resize(A);
+    frame.is_parallel.resize(A);
+  }
+  diag_logging_enabled_ = true;
+  std::cerr << "[walk_diag] max_frames=" << diag_log_max_count_
+            << " dir=" << diag_log_dir_ << std::endl;
+  StartLoggingWorker();
 }
 
 void RLController::RestartController() {
   is_first_frame_ = true;
+  diag_pending_frame_ = false;
   phase_time_ = 0.0;
   force_infer_ = true;  // 重入首周期先做观测初始化+推理，再用新动作生成命令
   // 交接过渡由随后的 SetTransitionStartCommand 重新开启；此处先清零
   transition_active_ = false;
   transition_cycle_ = 0;
+  // 行走重入不沿用上一次速度指令；进入后由 /cmd_vel_limiter 的新消息重新驱动
+  SetCmdData(geometry_msgs::msg::Twist{});
 }
 
 void RLController::SetTransitionStartCommand(
@@ -132,6 +224,280 @@ void RLController::SetTransitionStartCommand(
   transition_active_ = true;
 }
 
+// ===================== walk_diag 后台写盘线程 =====================
+void RLController::SetLoggingActive(bool active) {
+  diag_active_session_.store(active ? ++diag_next_session_ : 0, std::memory_order_release);
+}
+
+void RLController::RecordPublishedCommand(
+    const my_ros2_proto::msg::JointCommand &cmd,
+    const std::unordered_map<std::string, int> &joint_indices,
+    JoystickCmdSource joystick_cmd_source) {
+  if (!diag_pending_frame_) return;
+  diag_pending_frame_ = false;
+  if (diag_active_session_.load(std::memory_order_relaxed) != 0) {
+    (void)EnqueueDiagFrame(cmd, joint_indices, joystick_cmd_source);
+  }
+}
+
+void RLController::StopLoggingWorker() {
+  if (!log_worker_started_.exchange(false, std::memory_order_acq_rel)) return;
+  log_worker_running_.store(false, std::memory_order_release);
+  if (log_worker_thread_.joinable()) log_worker_thread_.join();
+}
+
+void RLController::StartLoggingWorker() {
+  if (log_worker_started_.exchange(true, std::memory_order_acq_rel)) return;
+  log_worker_running_.store(true, std::memory_order_release);
+  try {
+    log_worker_thread_ = std::thread([this]() { LoggingWorkerLoop(); });
+  } catch (...) {
+    log_worker_running_.store(false, std::memory_order_release);
+    log_worker_started_.store(false, std::memory_order_release);
+    throw;
+  }
+}
+
+void RLController::LoggingWorkerLoop() {
+  auto last_diag_flush = std::chrono::steady_clock::now();
+  while (log_worker_running_.load(std::memory_order_acquire)) {
+    DrainDiagBuffer();
+    const auto now = std::chrono::steady_clock::now();
+    if (diag_logging_triggered_) {
+      // 一旦观察到会话结束且旧帧已排空，立即关闭文件。
+      const auto active_session = diag_active_session_.load(std::memory_order_acquire);
+      if (active_session != diag_file_session_ &&
+          diag_read_idx_.load(std::memory_order_relaxed) == diag_write_idx_.load(std::memory_order_acquire)) {
+        FinalizeDiagLogging("session_end");
+      } else if (now - last_diag_flush >= kLogFlushInterval) {
+        if (!diag_logger_.Flush()) {
+          FinalizeDiagLogging("flush_error");
+        } else {
+          last_diag_flush = now;
+        }
+      }
+    }
+    std::this_thread::sleep_for(kLogWorkerPollInterval);
+  }
+  DrainDiagBuffer();
+  FinalizeDiagLogging("worker_stop");
+}
+
+void RLController::FinalizeDiagLogging(const char* reason) {
+  if (!diag_logging_triggered_) return;
+  const bool flush_ok = diag_logger_.Flush();
+  const bool close_ok = diag_logger_.Close();
+  diag_logging_triggered_ = false;
+  diag_file_actuator_names_.clear();
+  const std::string_view rv(reason);
+  const bool io_error = (rv == "write_error" || rv == "flush_error");
+  if (flush_ok && close_ok && !io_error) {
+    std::cerr << "[walk_diag] finished reason=" << reason << " frames=" << diag_log_count_
+              << " dropped_total=" << diag_dropped_count_.load(std::memory_order_relaxed) << std::endl;
+  } else {
+    std::cerr << "[walk_diag] INCOMPLETE reason=" << reason << " frames=" << diag_log_count_
+              << " dropped_total=" << diag_dropped_count_.load(std::memory_order_relaxed)
+              << " flush_ok=" << flush_ok << " close_ok=" << close_ok << std::endl;
+  }
+}
+
+bool RLController::EnqueueDiagFrame(
+    const my_ros2_proto::msg::JointCommand &cmd,
+    const std::unordered_map<std::string, int> &joint_indices,
+    JoystickCmdSource joystick_cmd_source) {
+  const size_t write_idx = diag_write_idx_.load(std::memory_order_relaxed);
+  const size_t next_idx = (write_idx + 1) % diag_ring_.size();
+  if (next_idx == diag_read_idx_.load(std::memory_order_acquire)) {
+    diag_dropped_count_.fetch_add(1, std::memory_order_relaxed);
+    return false;
+  }
+
+  DiagFrame& frame = diag_ring_[write_idx];
+  frame.session_id = diag_active_session_.load(std::memory_order_relaxed);
+  frame.joystick_cmd_source = joystick_cmd_source;
+  frame.timestamp_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::system_clock::now().time_since_epoch()).count();
+  frame.phase_sin = obs_phase_sin_;
+  frame.phase_cos = obs_phase_cos_;
+  frame.cmd_linear_x = obs_cmd_linear_x_;
+  frame.cmd_linear_y = obs_cmd_linear_y_;
+  frame.cmd_angular_z = obs_cmd_angular_z_;
+  frame.base_euler_x = propri_.base_euler_xyz(0);
+  frame.base_euler_y = propri_.base_euler_xyz(1);
+  frame.base_euler_z = propri_.base_euler_xyz(2);
+  frame.base_ang_vel_x = propri_.base_ang_vel(0);
+  frame.base_ang_vel_y = propri_.base_ang_vel(1);
+  frame.base_ang_vel_z = propri_.base_ang_vel(2);
+  frame.clip_count = 0;
+
+  for (int ii = 0; ii < onnx_conf_.actions_size; ++ii) {
+    frame.actions[ii] = actions_[ii];
+    frame.joint_pos[ii] = propri_.joint_pos(ii);
+    frame.joint_vel[ii] = propri_.joint_vel(ii);
+    frame.joint_effort[ii] = propri_.joint_effort(ii);
+    frame.pos_des_raw[ii] = pd_pos_des_raw_[ii];
+    frame.pos_des_lpf[ii] = pd_pos_des_lpf_[ii];
+    frame.tau_des_raw[ii] = pd_tau_des_raw_[ii];
+    frame.tau_des_lpf[ii] = pd_tau_des_lpf_[ii];
+    const int index = joint_indices.at(joint_names_[ii]);
+    frame.pub_pos[ii] = cmd.position[index];
+    frame.pub_kp[ii] = cmd.stiffness[index];
+    frame.pub_kd[ii] = cmd.damping[index];
+    frame.pub_eff[ii] = cmd.effort[index];
+    frame.is_parallel[ii] = pd_is_parallel_[ii];
+    if (std::abs(actions_[ii]) >= onnx_conf_.actions_clip - 1e-6) ++frame.clip_count;
+  }
+
+  frame.imu_quat_w = propri_.imu_quat.w();
+  frame.imu_quat_x = propri_.imu_quat.x();
+  frame.imu_quat_y = propri_.imu_quat.y();
+  frame.imu_quat_z = propri_.imu_quat.z();
+  frame.imu_gyro_x = propri_.base_ang_vel(0);
+  frame.imu_gyro_y = propri_.base_ang_vel(1);
+  frame.imu_gyro_z = propri_.base_ang_vel(2);
+  frame.imu_accel_x = propri_.imu_accel(0);
+  frame.imu_accel_y = propri_.imu_accel(1);
+  frame.imu_accel_z = propri_.imu_accel(2);
+
+  {
+    std::shared_lock<std::shared_mutex> lock(actuator_state_mutex_);
+    frame.actuator_names = actuator_names_;
+    const size_t n = actuator_names_.size();
+    frame.actuator_cmd_effort.assign(n, std::numeric_limits<double>::quiet_NaN());
+    frame.actuator_state_effort.assign(n, std::numeric_limits<double>::quiet_NaN());
+    for (size_t ii = 0; ii < n; ++ii) {
+      if (ii < actuator_cmd_data_.effort.size()) {
+        frame.actuator_cmd_effort[ii] = actuator_cmd_data_.effort[ii];
+      }
+      if (ii < actuator_state_data_.effort.size()) {
+        frame.actuator_state_effort[ii] = actuator_state_data_.effort[ii];
+      }
+    }
+  }
+
+  diag_write_idx_.store(next_idx, std::memory_order_release);
+  return true;
+}
+
+void RLController::DrainDiagBuffer() {
+  while (diag_read_idx_.load(std::memory_order_relaxed) != diag_write_idx_.load(std::memory_order_acquire)) {
+    const size_t read_idx = diag_read_idx_.load(std::memory_order_relaxed);
+    const DiagFrame& frame = diag_ring_[read_idx];
+
+    if (frame.session_id != diag_file_session_) {
+      FinalizeDiagLogging("session_end");
+      diag_file_session_ = frame.session_id;
+      const std::string diag_path = diag_log_dir_ + "/walk_diag_" + MakeTimestampString() +
+                                    "_" + std::to_string(frame.timestamp_ns) + ".csv";
+      if (!diag_logger_.Open(diag_path, false, true)) {
+        std::cerr << "[walk_diag] open failed: " << diag_path << std::endl;
+      } else {
+        std::ostringstream header;
+        header << "timestamp_ns,mode,joystick_cmd_source,phase_sin,phase_cos"
+               << ",cmd_linear_x,cmd_linear_y,cmd_angular_z"
+               << ",base_euler_x,base_euler_y,base_euler_z"
+               << ",base_ang_vel_x,base_ang_vel_y,base_ang_vel_z";
+        for (const auto& name : joint_names_) {
+          header << ",action_" << name
+                 << ",pos_" << name
+                 << ",vel_" << name
+                 << ",effort_" << name
+                 << ",pos_des_raw_" << name
+                 << ",pos_des_lpf_" << name
+                 << ",tau_des_raw_" << name
+                 << ",tau_des_lpf_" << name
+                 << ",pub_pos_" << name
+                 << ",pub_kp_" << name
+                 << ",pub_kd_" << name
+                 << ",pub_eff_" << name
+                 << ",is_parallel_" << name;
+        }
+        header << ",clip_count"
+               << ",imu_quat_w,imu_quat_x,imu_quat_y,imu_quat_z"
+               << ",imu_gyro_x,imu_gyro_y,imu_gyro_z"
+               << ",imu_accel_x,imu_accel_y,imu_accel_z";
+        {
+          std::shared_lock<std::shared_mutex> lock(actuator_state_mutex_);
+          diag_file_actuator_names_.clear();
+          for (const auto& name : actuator_names_) {
+            if (IsLegActuator(name)) {
+              diag_file_actuator_names_.push_back(name);
+            }
+          }
+        }
+        for (const auto& name : diag_file_actuator_names_) {
+          header << ",actuator_cmd_effort_" << name << ",actuator_state_effort_" << name;
+        }
+        if (!diag_logger_.WriteTextLine(header.str())) {
+          const bool close_ok = diag_logger_.Close();
+          diag_file_actuator_names_.clear();
+          std::cerr << "[walk_diag] header write failed: " << diag_path << " close_ok=" << close_ok << std::endl;
+        } else {
+          diag_logging_triggered_ = true;
+          diag_log_count_ = 0;
+          std::cerr << "[walk_diag] triggered: " << diag_path << std::endl;
+        }
+      }
+    }
+
+    if (diag_logging_triggered_ && diag_log_count_ < diag_log_max_count_) {
+      std::ostringstream row;
+      const char* source = "-";
+      if (frame.joystick_cmd_source == JoystickCmdSource::kConstant) source = "constant";
+      if (frame.joystick_cmd_source == JoystickCmdSource::kGear) source = "gear";
+      row << frame.timestamp_ns << "," << diag_mode_label_ << "," << source
+          << "," << frame.phase_sin << "," << frame.phase_cos
+          << "," << frame.cmd_linear_x << "," << frame.cmd_linear_y << "," << frame.cmd_angular_z
+          << "," << frame.base_euler_x << "," << frame.base_euler_y << "," << frame.base_euler_z
+          << "," << frame.base_ang_vel_x << "," << frame.base_ang_vel_y << "," << frame.base_ang_vel_z;
+      for (int ii = 0; ii < onnx_conf_.actions_size; ++ii) {
+        row << "," << frame.actions[ii]
+            << "," << frame.joint_pos[ii]
+            << "," << frame.joint_vel[ii]
+            << "," << frame.joint_effort[ii]
+            << "," << frame.pos_des_raw[ii]
+            << "," << frame.pos_des_lpf[ii]
+            << "," << frame.tau_des_raw[ii]
+            << "," << frame.tau_des_lpf[ii]
+            << "," << frame.pub_pos[ii]
+            << "," << frame.pub_kp[ii]
+            << "," << frame.pub_kd[ii]
+            << "," << frame.pub_eff[ii]
+            << "," << frame.is_parallel[ii];
+      }
+      row << "," << frame.clip_count
+          << "," << frame.imu_quat_w << "," << frame.imu_quat_x << "," << frame.imu_quat_y << "," << frame.imu_quat_z
+          << "," << frame.imu_gyro_x << "," << frame.imu_gyro_y << "," << frame.imu_gyro_z
+          << "," << frame.imu_accel_x << "," << frame.imu_accel_y << "," << frame.imu_accel_z;
+      for (const auto& name : diag_file_actuator_names_) {
+        double cmd_effort = 0.0;
+        double state_effort = std::numeric_limits<double>::quiet_NaN();
+        for (size_t ai = 0; ai < frame.actuator_names.size(); ++ai) {
+          if (frame.actuator_names[ai] != name) continue;
+          if (IsParallelLegActuator(name) && ai < frame.actuator_cmd_effort.size()) {
+            cmd_effort = frame.actuator_cmd_effort[ai];
+          }
+          if (ai < frame.actuator_state_effort.size()) {
+            state_effort = frame.actuator_state_effort[ai];
+          }
+          break;
+        }
+        row << "," << cmd_effort << "," << state_effort;
+      }
+      if (!diag_logger_.WriteTextLine(row.str())) {
+        FinalizeDiagLogging("write_error");
+      } else {
+        ++diag_log_count_;
+      }
+      if (diag_logging_triggered_ && diag_log_count_ >= diag_log_max_count_) {
+        FinalizeDiagLogging("frame_limit");
+      }
+    }
+
+    diag_read_idx_.store((read_idx + 1) % diag_ring_.size(), std::memory_order_release);
+  }
+}
+
 void RLController::Update() {
   UpdateStateEstimation();
   // compute observation & actions
@@ -145,6 +511,9 @@ void RLController::Update() {
   if (do_infer || loop_count_ % walk_step_conf_.decimation == 0) {
     ComputeObservation();
     ComputeActions();
+    if (diag_logging_enabled_) {
+      diag_pending_frame_ = true;  // 控制模块发布本拍最终命令后入队
+    }
   }
   loop_count_++;
 }
@@ -175,6 +544,13 @@ my_ros2_proto::msg::JointCommand RLController::GetJointCmdData() {
     const bool is_parallel =
         lpf_conf_.paralle_list.find(joint_names_[ii]) != lpf_conf_.paralle_list.end();
 
+    // walk_diag 采样：记录 r31 目标（滤波前）与本拍滤波后/力矩
+    pd_pos_des_raw_[ii] = pos_des;
+    pd_pos_des_lpf_[ii] = std::numeric_limits<double>::quiet_NaN();
+    pd_tau_des_raw_[ii] = std::numeric_limits<double>::quiet_NaN();
+    pd_tau_des_lpf_[ii] = std::numeric_limits<double>::quiet_NaN();
+    pd_is_parallel_[ii] = is_parallel ? 1 : 0;
+
     // 先算出 r31 自身的目标命令
     double out_pos = 0.0, out_eff = 0.0, out_kp = 0.0, out_kd = 0.0;
     if (!is_parallel) {
@@ -184,6 +560,7 @@ my_ros2_proto::msg::JointCommand RLController::GetJointCmdData() {
         low_pass_filters_[ii].input(pos_des);
         pos_des_out = low_pass_filters_[ii].output();
       }
+      pd_pos_des_lpf_[ii] = pos_des_out;
       out_pos = pos_des_out;
       out_eff = 0.0;
       out_kp = stiffness;
@@ -196,6 +573,8 @@ my_ros2_proto::msg::JointCommand RLController::GetJointCmdData() {
         low_pass_filters_[ii].input(tau_des);
         tau_des_out = low_pass_filters_[ii].output();
       }
+      pd_tau_des_raw_[ii] = tau_des;
+      pd_tau_des_lpf_[ii] = tau_des_out;
       out_pos = 0.0;
       out_eff = tau_des_out;
       out_kp = 0.0;
@@ -237,6 +616,7 @@ my_ros2_proto::msg::JointCommand RLController::GetJointCmdData() {
       transition_active_ = false;
     }
   }
+
   return joint_cmd;
 }
 
@@ -279,6 +659,7 @@ void RLController::UpdateStateEstimation() {
       std::string joint_name = joint_names_[ii];
       propri_.joint_pos(ii) = joint_state_data_.position[ii];
       propri_.joint_vel(ii) = joint_state_data_.velocity[ii];
+      propri_.joint_effort(ii) = joint_state_data_.effort[ii];
     }
   }
 
@@ -294,6 +675,10 @@ void RLController::UpdateStateEstimation() {
     quat.y() = imu_data_.orientation.y;
     quat.z() = imu_data_.orientation.z;
     quat.w() = imu_data_.orientation.w;
+    propri_.imu_quat = quat;
+    propri_.imu_accel(0) = imu_data_.linear_acceleration.x;
+    propri_.imu_accel(1) = imu_data_.linear_acceleration.y;
+    propri_.imu_accel(2) = imu_data_.linear_acceleration.z;
     matrix_t inverse_rot = GetRotationMatrixFromZyxEulerAngles(QuatToZyx(quat)).inverse();
     propri_.projected_gravity = inverse_rot * gravity_vector;
     propri_.base_euler_xyz = QuatToXyz(quat);
@@ -306,7 +691,12 @@ void RLController::ComputeObservation() {
   {
     std::shared_lock<std::shared_mutex> lock(joy_mutex_);
     double phase;
-    double cmd_norm = std::sqrt(Square(joy_data_.linear.x) + Square(joy_data_.linear.y) + Square(joy_data_.angular.z));
+    const double command_age = std::chrono::duration<double>(
+        std::chrono::steady_clock::now() - joy_command_time_).count();
+    const auto command = walk_step_conf_.cmd_timeout_s > 0.0 && command_age >= walk_step_conf_.cmd_timeout_s
+                             ? geometry_msgs::msg::Twist{}
+                             : joy_data_;
+    double cmd_norm = std::sqrt(Square(command.linear.x) + Square(command.linear.y) + Square(command.angular.z));
     if (r31_mode_) {
       // r31: 相位按策略步累计(每步 decimation*0.001 秒)，站立时清零；与训练 0.7s 周期一致
       if (walk_step_conf_.sw_mode && cmd_norm <= walk_step_conf_.cmd_threshold) {
@@ -324,12 +714,19 @@ void RLController::ComputeObservation() {
       phase = phase / walk_step_conf_.cycle_time;
     }
 
+    // walk_diag：记录策略本拍实际读到的指令与相位
+    obs_phase_sin_ = sin(2 * M_PI * phase);
+    obs_phase_cos_ = cos(2 * M_PI * phase);
+    obs_cmd_linear_x_ = command.linear.x;
+    obs_cmd_linear_y_ = command.linear.y;
+    obs_cmd_angular_z_ = command.angular.z;
+
     // clang-format off
-    propri_obs << sin(2 * M_PI * phase),  // 1
-                  cos(2 * M_PI * phase),  // 1
-                  joy_data_.linear.x * obs_scales_.lin_vel, // 1
-                  joy_data_.linear.y * obs_scales_.lin_vel, // 1
-                  joy_data_.angular.z, // 1
+    propri_obs << obs_phase_sin_,  // 1
+                  obs_phase_cos_,  // 1
+                  command.linear.x * obs_scales_.lin_vel, // 1
+                  command.linear.y * obs_scales_.lin_vel, // 1
+                  command.angular.z, // 1
                   (propri_.joint_pos - joint_conf_.init_state) * obs_scales_.dof_pos, // action_size
                   propri_.joint_vel * obs_scales_.dof_vel, // action_size
                   last_actions_, // action_size

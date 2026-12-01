@@ -3,7 +3,9 @@ use_sim_handles: False
 rt_priority: 80        # rl_control_pub_thread 实时优先级 (SCHED_FIFO, 自 Humanoid_motion 移植)
 bind_cpu: 6            # rl_control_pub_thread 绑核（X1 实时优化机 isolcpus=4,5,6,7 内）
 
-sub_joy_vel_name: /cmd_vel_limiter      # controller 接收的运动指令
+sub_joy_vel_name: /cmd_vel_limiter      # controller 接收的运动指令（速度来源见 joy_stick_module 的 walk_cmd_source）
+sub_actuator_cmd_name: /actuator_cmd      # 电机层指令（dcu actuator_debug=true 时发布；walk_diag 记录电机侧扭矩）
+sub_actuator_state_name: /actuator_states # 电机层反馈（同上）
 sub_imu_data_name: /imu/data            # IMU数据
 sub_joint_state_name: /joint_states     # 关节数据
 pub_joint_cmd_name: /joint_cmd          # 关节控制指令
@@ -249,6 +251,9 @@ controllers:
       cycle_time: 0.7      # 步态周期
       sw_mode: True        # 原地步态是否接受周期波函数
       r31_mode: true       # r31 专用：步进相位 + 进入/重入清零历史只追加一帧
+      diag_max_duration_s: 600   # walk_diag CSV 上限时长(s)，到限关闭（缺省兜底 600s）
+      diag_mode: walk_leg        # CSV mode 列标签
+      cmd_timeout_s: 0.25        # 速度指令超时后，策略以零指令运行
       cmd_threshold: 0.05 
     obs_scales:
       lin_vel: 2.
