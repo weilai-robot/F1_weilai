@@ -12,7 +12,7 @@
 | ONNX vs PyTorch | 本机 ONNX Runtime 1.23.2，32 组随机输入（含零历史）**max abs err = 1.43e-6**（静态 batch=1） |
 | 策略周期 | `rl_walk_leg.walk_step_conf.decimation 10 → 20`（1000Hz 底下每 20ms 推理一次 = 50 Hz） |
 | 默认站姿 | `rl_walk_leg.init_state → [-0.28649936, 0, 0, 0.49, -0.20350064, 0]`（左右同值，取自 `robot_contract.json`） |
-| 训练 PD | `rl_walk_leg.stiffness → [65,88,100,81,40,100]`、`damping → [6.5,6.5,13,6.5,1.5,5.5]`（左右各一遍；来自 `F1Stage1NoFilter50HzCfg.control` ← `stage1_50hz_no_filter.json` kp/kd）。A8116 `kd_max=5`，髋 yaw Kd=13 会在驱动侧被裁到 5。 |
+| 训练 PD | `rl_walk_leg.stiffness → [65,88,100,81,40,100]`、`damping → [6.5,6.5,13,6.5,1.5,5.5]`（左右各一遍；来自 `F1Stage1NoFilter50HzCfg.control` ← `stage1_50hz_no_filter.json` kp/kd）。原 A8116 `kd_max=5` 会把髋 yaw Kd=13 裁到 5；**合入 main(`9b20ca6`) 后 `kd_max` 0~5→0~20，Kd=13 生效不再被裁**（真机侧固件需匹配 0–20 编码）。 |
 | 观测布局 | 47 维顺序/缩放与训练一致（lin_vel 2 / ang_vel 1 / dof_pos 1 / dof_vel 0.05 / quat 1）；66 帧=3102 与 ONNX 输入一致 |
 | 历史/上一动作 | 仅在 `r31_mode: true` 时：进入/重入 `last_actions_.setZero()` + `propri_history_buffer_.setZero()`，只追加一帧（与训练 `f1_env.py:561-565` 一致）；旧策略(如 `rl_walk_leg_shoulder`，`r31_mode` 缺省 false)仍走原"填满历史"逻辑。 |
 | 相位 | 仅 `r31_mode: true` 时按策略步累计 `phase_time_ += 0.001*decimation`（20ms/步）/ 0.7s 周期，站立清零；旧策略沿用墙钟相位。控制器每配置独立实例，不串到 `rl_walk_leg_shoulder`。 |
@@ -70,4 +70,5 @@
 - 一并带入的上机相关上游改动：`dcu_x1.yaml` 左髋 pitch 传动方向 −1→1、左右膝 direction 对调；`common_type.h` A8116/A4315 `kd_max` 0~5→**0~20**（真机侧固件需匹配）；Encos PDO/ID 解复用、腰部 2-DOF 并联传动。
 - A→X 复验（domain 46，新站姿 + 0.3s 过渡，滤波关）：
   - A 站立收敛到新姿：hip_pitch −0.2826、hip_roll/yaw 0、knee 0.4660、ankle_pitch −0.1834（knee/ankle 仍处 ramp，向 0.45/−0.17 逼近）。
-  - A→X 交接仍连续：hip_pitch Δ+0.0014、knee Δ−0.0035、ankle_pitch/roll Δ0（|Δ|≤0.0035 rad）；新站姿更接近 r31 默认，故 gap 比旧站姿更小。
+  - A→X **相邻采样指令差**（双腿全关节复算）：hip_pitch +0.001436、hip_roll **±0.009511**、hip_yaw ±0.002211、knee −0.003494、ankle_pitch/roll 0（并联踝位置保持）。**最大位置差 = 0.009511 rad（髋 roll）**；新站姿更接近 r31 默认，gap 比旧站姿更小。
+  - 本轮验收对象是**控制器下发命令**；切换前膝/踝仍在向站立目标过渡，站稳后反馈与实际电机响应留待真机验收。
