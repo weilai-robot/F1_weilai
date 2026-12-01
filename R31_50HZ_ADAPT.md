@@ -62,3 +62,12 @@
 - **局限**：两次独立回放因开环相位漂移（步数不同）非同一输入，只能做定性/统计对比；精确传递函数对照需确定性/闭环输入。
 
 环境补充：直接起 `aimrt_main` 时 **`LD_LIBRARY_PATH` 必须含 `/home/robot/Anaconda/envs/F1/ros_humble/lib`**（否则 `librclcpp.so` 加载失败、插件起不来）；并行回放用独立 `ROS_DOMAIN_ID` 即可与其它 feeder 隔离，无需 kill。
+
+## 合入 main（9b20ca6 硬件基线）+ 新站姿 A→X 复验
+
+- 合并 `origin/main`（`9b20ca6`）入 `F1_X1method_50hz`：merge commit `ecc0b2d`，**无冲突**（仅 `rl_x1.yaml` 文件级重叠，且我的 `rl_walk_leg.transition_conf` 与上游 `pd_stand.init_state` 分处不同块）。
+- 站姿按上游更新：`pd_stand.init_state` 左右腿同值 **`[-0.28, 0, 0, 0.45, -0.17]`**（hip_pitch/roll/yaw/knee/ankle_pitch）；**r31（X）走自己的训练默认角** `[-0.2865,0,0,0.49,-0.2035,0]` 不变。
+- 一并带入的上机相关上游改动：`dcu_x1.yaml` 左髋 pitch 传动方向 −1→1、左右膝 direction 对调；`common_type.h` A8116/A4315 `kd_max` 0~5→**0~20**（真机侧固件需匹配）；Encos PDO/ID 解复用、腰部 2-DOF 并联传动。
+- A→X 复验（domain 46，新站姿 + 0.3s 过渡，滤波关）：
+  - A 站立收敛到新姿：hip_pitch −0.2826、hip_roll/yaw 0、knee 0.4660、ankle_pitch −0.1834（knee/ankle 仍处 ramp，向 0.45/−0.17 逼近）。
+  - A→X 交接仍连续：hip_pitch Δ+0.0014、knee Δ−0.0035、ankle_pitch/roll Δ0（|Δ|≤0.0035 rad）；新站姿更接近 r31 默认，故 gap 比旧站姿更小。
