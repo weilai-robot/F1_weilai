@@ -18,6 +18,7 @@ namespace xyber_x1_infer::rl_control_module {
 namespace {
 
 constexpr size_t kDiagRingCapacity = 256;
+constexpr size_t kTmRingCapacity = 512;
 constexpr auto kLogWorkerPollInterval = std::chrono::milliseconds(1);
 constexpr auto kLogFlushInterval = std::chrono::milliseconds(200);
 
@@ -233,6 +234,21 @@ void RLController::Init(const YAML::Node& cfg_node) {
   diag_logging_enabled_ = true;
   std::cerr << "[walk_diag] max_frames=" << diag_log_max_count_
             << " dir=" << diag_log_dir_ << std::endl;
+
+  // ---- ONNX 输入 .bin 初始化（沿用 X1 tm_obs_input 格式；进入行走触发，至多 10s）----
+  // 不在此提前建目录：DataFileLogger::Open 用 error_code 建父目录，
+  // 目录不可写/被同名文件占用时只影响 .bin 记录，不阻断控制模块初始化。
+  tm_log_dir_ = "test_logs/data_csv/t_m";
+  tm_log_max_count_ = 10 * (1000 / walk_step_conf_.decimation);
+  tm_logging_enabled_ = true;
+  const size_t tm_frame_elems = observations_.size();  // 实际输入长度 num_hist*obs_dim，不写死 3102
+  tm_ring_.resize(kTmRingCapacity);
+  for (auto& frame : tm_ring_) {
+    frame.observations.resize(tm_frame_elems);
+  }
+  std::cerr << "[tm_obs_input] max_frames=" << tm_log_max_count_
+            << " frame_bytes=" << tm_frame_elems * sizeof(float)
+            << " dir=" << tm_log_dir_ << std::endl;
   StartLoggingWorker();
 }
 
@@ -317,8 +333,10 @@ void RLController::StartLoggingWorker() {
 
 void RLController::LoggingWorkerLoop() {
   auto last_diag_flush = std::chrono::steady_clock::now();
+  auto last_tm_flush = std::chrono::steady_clock::now();
   while (log_worker_running_.load(std::memory_order_acquire)) {
     DrainDiagBuffer();
+    DrainTmBuffer();
     const auto now = std::chrono::steady_clock::now();
     if (diag_logging_triggered_) {
       // 一旦观察到会话结束且旧帧已排空，立即关闭文件。
@@ -334,10 +352,26 @@ void RLController::LoggingWorkerLoop() {
         }
       }
     }
+    if (tm_logging_triggered_) {
+      // .bin 与 CSV 的计数/关闭条件独立：会话结束且旧帧排空即收尾。
+      const auto active_session = diag_active_session_.load(std::memory_order_acquire);
+      if (active_session != tm_file_session_ &&
+          tm_read_idx_.load(std::memory_order_relaxed) == tm_write_idx_.load(std::memory_order_acquire)) {
+        FinalizeTmLogging("session_end");
+      } else if (now - last_tm_flush >= kLogFlushInterval) {
+        if (!tm_logger_.Flush()) {
+          FinalizeTmLogging("flush_error");
+        } else {
+          last_tm_flush = now;
+        }
+      }
+    }
     std::this_thread::sleep_for(kLogWorkerPollInterval);
   }
   DrainDiagBuffer();
+  DrainTmBuffer();
   FinalizeDiagLogging("worker_stop");
+  FinalizeTmLogging("worker_stop");
 }
 
 void RLController::FinalizeDiagLogging(const char* reason) {
@@ -356,6 +390,78 @@ void RLController::FinalizeDiagLogging(const char* reason) {
               << " dropped_total=" << diag_dropped_count_.load(std::memory_order_relaxed)
               << " flush_ok=" << flush_ok << " close_ok=" << close_ok << std::endl;
   }
+}
+
+void RLController::FinalizeTmLogging(const char* reason) {
+  if (!tm_logging_triggered_) return;
+  const bool flush_ok = tm_logger_.Flush();
+  const bool close_ok = tm_logger_.Close();
+  tm_logging_triggered_ = false;
+  const std::string_view rv(reason);
+  const bool io_error = (rv == "write_error" || rv == "flush_error");
+  if (flush_ok && close_ok && !io_error) {
+    std::cerr << "[tm_obs_input] finished reason=" << reason << " frames=" << tm_log_count_
+              << " dropped_total=" << tm_dropped_count_.load(std::memory_order_relaxed) << std::endl;
+  } else {
+    std::cerr << "[tm_obs_input] INCOMPLETE reason=" << reason << " frames=" << tm_log_count_
+              << " dropped_total=" << tm_dropped_count_.load(std::memory_order_relaxed)
+              << " flush_ok=" << flush_ok << " close_ok=" << close_ok << std::endl;
+  }
+}
+
+void RLController::DrainTmBuffer() {
+  while (tm_read_idx_.load(std::memory_order_relaxed) != tm_write_idx_.load(std::memory_order_acquire)) {
+    const size_t read_idx = tm_read_idx_.load(std::memory_order_relaxed);
+    const TmFrame& frame = tm_ring_[read_idx];
+
+    if (frame.session_id != tm_file_session_) {
+      FinalizeTmLogging("session_end");
+      tm_file_session_ = frame.session_id;
+      if (frame.session_id != 0) {
+        // 同秒重入用首帧时间戳纳秒后缀保证唯一文件名（与 walk_diag 命名一致）。
+        const std::string bin_path = tm_log_dir_ + "/tm_obs_input_" + MakeTimestampString() +
+                                     "_" + std::to_string(frame.timestamp_ns) + ".bin";
+        if (!tm_logger_.Open(bin_path, true, false)) {
+          std::cerr << "[tm_obs_input] open failed: " << bin_path << std::endl;
+        } else {
+          tm_logging_triggered_ = true;
+          tm_log_count_ = 0;
+          tm_dropped_count_.store(0, std::memory_order_relaxed);
+          std::cerr << "[tm_obs_input] triggered: " << bin_path << std::endl;
+        }
+      }
+    }
+
+    if (tm_logging_triggered_ && tm_log_count_ < tm_log_max_count_) {
+      if (!tm_logger_.WriteRaw(frame.observations.data(), frame.observations.size() * sizeof(float))) {
+        FinalizeTmLogging("write_error");
+      } else {
+        ++tm_log_count_;
+      }
+      if (tm_logging_triggered_ && tm_log_count_ >= tm_log_max_count_) {
+        FinalizeTmLogging("frame_limit");
+      }
+    }
+
+    tm_read_idx_.store((read_idx + 1) % tm_ring_.size(), std::memory_order_release);
+  }
+}
+
+bool RLController::EnqueueTmFrame() {
+  const size_t write_idx = tm_write_idx_.load(std::memory_order_relaxed);
+  const size_t next_idx = (write_idx + 1) % tm_ring_.size();
+  if (next_idx == tm_read_idx_.load(std::memory_order_acquire)) {
+    tm_dropped_count_.fetch_add(1, std::memory_order_relaxed);
+    return false;
+  }
+
+  TmFrame& frame = tm_ring_[write_idx];
+  frame.session_id = diag_active_session_.load(std::memory_order_relaxed);
+  frame.timestamp_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::system_clock::now().time_since_epoch()).count();
+  std::copy(observations_.begin(), observations_.end(), frame.observations.begin());
+  tm_write_idx_.store(next_idx, std::memory_order_release);
+  return true;
 }
 
 bool RLController::EnqueueDiagFrame(
@@ -575,6 +681,22 @@ void RLController::Update() {
     ComputeActions();
     if (diag_logging_enabled_) {
       diag_pending_frame_ = true;  // 控制模块发布本拍最终命令后入队
+    }
+    // 记录实际送入 ONNX 的输入（历史抽帧+裁剪后的 observations_），仅在行走会话内。
+    // 按会话在采样端限流前 10s 推理拍：环形缓冲丢帧时仍保证文件只覆盖起步 10s，
+    // 且达到上限后不再复制/入队；后台排空剩余帧后随会话结束关闭。
+    if (tm_logging_enabled_) {
+      const uint64_t session = diag_active_session_.load(std::memory_order_relaxed);
+      if (session != 0) {
+        if (session != tm_sample_session_) {
+          tm_sample_session_ = session;
+          tm_sample_count_ = 0;
+        }
+        if (tm_sample_count_ < tm_log_max_count_) {
+          (void)EnqueueTmFrame();  // 缓冲满时计 dropped、不重试；本拍仍计入 10s 窗口
+          ++tm_sample_count_;
+        }
+      }
     }
   }
   loop_count_++;

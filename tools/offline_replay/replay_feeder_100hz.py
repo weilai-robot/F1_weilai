@@ -7,6 +7,10 @@ Publishes /joint_states, /imu/data, /cmd_vel_limiter and mode triggers, captures
 Timeline (control-module switch callbacks are throttled to 1 s):
   0.2 s zero -> 1.4 s stand -> 2.6 s walk(0.4 m/s) -> 4.2 s stand (exit)
   -> 5.6 s walk(0.4 m/s, re-entry) -> 7.4 s end
+
+Usage: replay_feeder_100hz.py <joint_cmd.csv> <summary.json> [long]
+`long` keeps a single continuous walk >10 s (2.6 -> 14.2 s, end 15.0 s) to
+verify tm_obs_input .bin stops at 1000 frames while walk_diag keeps recording.
 """
 import csv
 import json
@@ -48,6 +52,15 @@ TIMELINE = [  # (time_s, trigger or None, vx)
     (5.6, '/walk_mode', 0.4),
 ]
 END_S = 7.4
+
+if len(sys.argv) > 3 and sys.argv[3] == 'long':
+    TIMELINE = [  # 单次连续行走 11.6 s（> 10 s 上限），用于验证 .bin 帧数收尾
+        (0.2, '/zero_mode', 0.0),
+        (1.4, '/stand_mode', 0.0),
+        (2.6, '/walk_mode', 0.4),
+        (14.2, '/stand_mode', 0.0),
+    ]
+    END_S = 15.0
 
 
 class Feeder(Node):

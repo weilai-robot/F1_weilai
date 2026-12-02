@@ -75,7 +75,7 @@
 
 ## 8. 离线回放验收（服务器，ControlModule-only）
 
-方法：`tools/offline_replay/` —— `replay_100hz.yaml` 只加载 ControlModule；`replay_feeder_100hz.py` 以 ROS2 发布 `/joint_states`、`/imu/data`、`/cmd_vel_limiter` 并按 0.2 s zero → 1.4 s stand → 2.6 s walk(0.4 m/s) → 4.2 s stand（退出）→ 5.6 s walk（重入）触发模式，采集 `/joint_cmd`；`run_acceptance.sh` 逐模型切换 YAML 并收集 `walk_diag` CSV；`analyze_replay_acceptance.py` 出 `acceptance_summary.json`。
+方法：`tools/offline_replay/` —— `replay_100hz.yaml` 只加载 ControlModule；`replay_feeder_100hz.py` 以 ROS2 发布 `/joint_states`、`/imu/data`、`/cmd_vel_limiter` 并按 0.2 s zero → 1.4 s stand → 2.6 s walk(0.4 m/s) → 4.2 s stand（退出）→ 5.6 s walk（重入）触发模式，采集 `/joint_cmd`；`run_acceptance.sh` 逐模型切换 YAML 并收集 `walk_diag` CSV 与 `tm_obs_input` `.bin`；`analyze_replay_acceptance.py` 出 `acceptance_summary.json`。增益映射检查从 walk 触发后 0.5 s 起改为 1.3 s 起（状态切换回调 1 s 节拍 + 0.3 s 交接过渡：12-02 复跑在 0.5 s 口径下分别出现 r13_1500 / r14_6000 过渡尾部误报）。
 
 结果（2026-12-01，四模型全部 `pass`）：
 
@@ -88,6 +88,23 @@
 | 零前缀历史复位（进入+重入） | 2 次 | 2 次 | 2 次 | 2 次 |
 
 说明：`walk_diag` 会话一为首次进入行走（~1.6 s / 160 行），会话二为重入（~2.5 s / 252 行）；每会话首行时间戳间隔均值 9.99–10.00 ms，即 100 Hz 推理节拍。
+
+### 8.1 ONNX 输入 `.bin` 记录（`tm_obs_input`，与 X1 同格式）
+
+- 内容：每次推理把**实际送入 ONNX 的输入**（历史抽帧+裁剪完成后的 `observations_`）按帧追加到 `test_logs/data_csv/t_m/tm_obs_input_<时间戳>_<纳秒>.bin`；裸 `float32`、无表头，帧长按实际输入长度分配（四模型 66×47=3102 → 12,408 B/帧）。
+- 会话：进入行走（会话开始）记录，退出行走或满 10 s（100 Hz 下 1,000 帧）收尾；重新进入新建文件。`.bin` 与 `walk_diag` CSV 的计数和关闭条件独立，写盘失败只打日志。
+- 验收：四模型回放 `stand → walk → stand → walk` 各生成两份 `.bin`；`analyze_replay_acceptance.py` 逐帧重建期望输入（由 `walk_diag` 列复原 47 维原始 obs，按 stride 2 组 66 帧窗口并 clip）与 `.bin` 逐元素比对。
+
+结果（2026-12-02，四模型全部 `pass`）：
+
+| 检查项 | r11_6000 | r13_1500 | r13_2000 | r14_6000 |
+|---|---|---|---|---|
+| 两会话 `.bin` 帧数 | 160 / 252 | 160 / 253 | 160 / 252 | 160 / 254 |
+| 与 `walk_diag` 重建输入逐元素最大误差 | 5.0e-5 | 5.0e-5 | 5.0e-5 | 5.0e-5 |
+| 长回放 `.bin` 帧数 / 字节 | 1000 / 12,408,000 | 1000 / 12,408,000 | 1000 / 12,408,000 | 1000 / 12,408,000 |
+| 长回放 `walk_diag` 行数（继续记录） | 1160 | 1160 | 1160 | 1160 |
+
+`replay_feeder_100hz.py ... long` 提供 11.6 s 连续行走：`.bin` 以 `reason=frame_limit frames=1000` 收尾（12,408,000 B），同会话 `walk_diag` 记到 1160 行才随退出关闭（15 s 上限内）——两者计数与关闭条件独立。
 
 **X 键 constant/gear 的实测限制**：Joy 模块经 SDL2 读取物理手柄，服务器无输入设备访问权限（`/dev/uinput` 仅 root、robot 不在 input 组、sudo 需密码），无法在服务器上伪造手柄事件；X 键路径代码与 50 Hz 分支完全相同（merge 未改动），需在真机（用户操作）完成 constant/gear 两模式与 X 退出确认。
 

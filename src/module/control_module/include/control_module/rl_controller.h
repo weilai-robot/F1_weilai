@@ -46,10 +46,13 @@ class RLController : public ControllerBase {
   void StartLoggingWorker();
   void LoggingWorkerLoop();
   void DrainDiagBuffer();
+  void DrainTmBuffer();
   void FinalizeDiagLogging(const char *reason);
+  void FinalizeTmLogging(const char *reason);
   bool EnqueueDiagFrame(const my_ros2_proto::msg::JointCommand &cmd,
                         const std::unordered_map<std::string, int> &joint_indices,
                         JoystickCmdSource joystick_cmd_source);
+  bool EnqueueTmFrame();
 
  private:
   struct WalkStepConf {
@@ -207,6 +210,28 @@ class RLController : public ControllerBase {
   std::vector<DiagFrame> diag_ring_;
   std::atomic<size_t> diag_write_idx_{0};
   std::atomic<size_t> diag_read_idx_{0};
+
+  // ===================== ONNX 输入 .bin（与 X1 tm_obs_input 同格式，进入行走触发） =====================
+  struct TmFrame {
+    int64_t timestamp_ns{0};
+    uint64_t session_id{0};
+    std::vector<float> observations;  // 实际送入 ONNX 的输入帧（历史抽帧+裁剪后）
+  };
+
+  DataFileLogger tm_logger_;
+  bool tm_logging_enabled_{false};
+  bool tm_logging_triggered_{false};
+  int tm_log_count_{0};
+  int tm_log_max_count_{0};
+  std::string tm_log_dir_;
+  uint64_t tm_file_session_{0};  // 写盘线程持有
+  uint64_t tm_sample_session_{0};  // 控制线程持有：当前采样会话
+  int tm_sample_count_{0};         // 控制线程持有：本会话已采推理拍数（上限 10s）
+  std::atomic_size_t tm_dropped_count_{0};
+
+  std::vector<TmFrame> tm_ring_;
+  std::atomic<size_t> tm_write_idx_{0};
+  std::atomic<size_t> tm_read_idx_{0};
 
   std::vector<double> pd_pos_des_raw_;
   std::vector<double> pd_pos_des_lpf_;
