@@ -242,15 +242,15 @@ controllers:
     init_state: [-0.28649936, 0.0,  0.0, 0.49, -0.20350064, 0.0,
                 -0.28649936, 0.0,  0.0, 0.49, -0.20350064, 0.0]
     # ===== 模型块（整块注释切换）：模型标签 + ONNX 路径 + 该路线 Kp/Kd =====
-    # 当前启用：r14_6000（辨识后增益）。切换时注释本组、启用下方对应组。
+    # 当前启用：r11_6000（辨识前增益）。切换时注释本组、启用下方对应组。
     # 顺序与 joint_list 一致：hip_pitch / hip_roll / hip_yaw / knee_pitch / ankle_pitch / ankle_roll，左右同值。
     # --- 组 1: r11_6000（辨识前增益） ---
-    # model_label: r11_6000
-    # policy_file: cfg/control_module/policy/rl_walk_leg_r11_6000.onnx
-    # stiffness:  [65.0, 88.0, 100.0, 81.0, 40.0, 100.0,
-    #              65.0, 88.0, 100.0, 81.0, 40.0, 100.0]
-    # damping:    [6.5,  6.5,  13.0,  6.5,  1.5,  5.5,
-    #              6.5,  6.5,  13.0,  6.5,  1.5,  5.5]
+    model_label: r11_6000
+    policy_file: cfg/control_module/policy/rl_walk_leg_r11_6000.onnx
+    stiffness:  [65.0, 88.0, 100.0, 81.0, 40.0, 100.0,
+                 65.0, 88.0, 100.0, 81.0, 40.0, 100.0]
+    damping:    [6.5,  6.5,  13.0,  6.5,  1.5,  5.5,
+                 6.5,  6.5,  13.0,  6.5,  1.5,  5.5]
     # --- 组 2: r13_1500（辨识后增益） ---
     # model_label: r13_1500
     # policy_file: cfg/control_module/policy/rl_walk_leg_r13_1500.onnx
@@ -266,12 +266,12 @@ controllers:
     # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
     #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
     # --- 组 4: r14_6000（辨识后增益） ---
-    model_label: r14_6000
-    policy_file: cfg/control_module/policy/rl_walk_leg_r14_6000.onnx
-    stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
-                 70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
-    damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
-                 9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
+    # model_label: r14_6000
+    # policy_file: cfg/control_module/policy/rl_walk_leg_r14_6000.onnx
+    # stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
+    #              70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
+    # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
+    #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
     walk_step_conf:
       action_scale: 0.5    # 推理的增量结果，缩放系数
       decimation: 10       # 采样间隔(100Hz: 10ms/次)
@@ -297,9 +297,9 @@ controllers:
       inter_op_threads: 1   # 算子间并行线程数（顺序 MLP，保持 1）
       intra_op_threads: 1   # 算子内并行线程数（实时控制用 1，禁止 fork worker 到隔离核外）
     lpf_conf:
-      enabled: false       # 兼容字段：两路默认继承此值
-      serial_enabled: false # 100Hz 训练无位置滤波；置 true 时按 wc/ts 生效
-      ankle_enabled: false  # 辨识版训练侧踝力矩 7ms 低通；上机是否启用单独确认
+      enabled: true        # 兼容字段：两路默认继承此值
+      serial_enabled: true  # 串联关节位置目标低通（按 wc/ts 生效）
+      ankle_enabled: true   # 并联踝力矩低通（按 ankle_wc/ankle_ts 生效）
       wc: 100.
       ts: 0.001
       ankle_wc: 142.857     # 约 7ms 时间常数(1/tau)的参考值，仅供 ankle_enabled: true 时使用
