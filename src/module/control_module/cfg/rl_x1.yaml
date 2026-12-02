@@ -279,7 +279,7 @@ controllers:
       cycle_time: 0.7      # 步态周期
       sw_mode: True        # 原地步态是否接受周期波函数
       r31_mode: true       # 步进相位 + 进入/重入清零历史(零前缀，对齐训练 reset)
-      diag_max_duration_s: 600   # walk_diag CSV 上限时长(s)，到限关闭（缺省兜底 600s）
+      diag_max_duration_s: 15    # 每次进入行走的 walk_diag CSV 上限（秒）
       cmd_timeout_s: 0.25        # 速度指令超时后，策略以零指令运行
       cmd_threshold: 0.05
     obs_scales:
@@ -328,6 +328,7 @@ controllers:
     walk_step_conf:
       action_scale: 0.5    # 推理的增量结果，缩放系数
       decimation: 10       # 采样间隔
+      diag_max_duration_s: 15    # 每次进入行走的 walk_diag CSV 上限（秒）
       cycle_time: 1      # 步态周期
       sw_mode: True        # 原地步态是否接受周期波函数
       cmd_threshold: 0.05 
