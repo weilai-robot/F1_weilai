@@ -9,7 +9,7 @@ float_pubs:
     buttons: [0]
   - topic_name: /walk_mode
     buttons: [2]
-  - topic_name: /walk_mode2
+  - topic_name: /dance_mode      # Y 键触发 PartyMimic 舞蹈模式（从 stand 进入）
     buttons: [3]
   - topic_name: /keep_mode
     buttons: [6]

@@ -13,12 +13,12 @@ robot_states:
   # 空闲模式 
   idle:
     trigger_topic: /idle_mode
-    pre_states: [keep, stand_&_plan, keep_&_plan, walk_leg_&_plan, zero, stand, walk_leg, walk_leg_arm]
+    pre_states: [keep, stand_&_plan, keep_&_plan, walk_leg_&_plan, zero, stand, walk_leg, walk_leg_arm, party_mimic_dance]
     controllers: [pd_idle]
   # keep模式
   keep:
     trigger_topic: /keep_mode
-    pre_states: [idle, stand_&_plan, keep_&_plan, wa_&_plan, zero, stand, walk_leg, walk_leg_arm]
+    pre_states: [idle, stand_&_plan, keep_&_plan, wa_&_plan, zero, stand, walk_leg, walk_leg_arm, party_mimic_dance]
     controllers: [pd_keep]
 
   # 零模式
@@ -29,7 +29,7 @@ robot_states:
   # 站立模式
   stand:
     trigger_topic: /stand_mode
-    pre_states: [zero, stand_&_plan, keep_&_plan, walk_leg_&_plan, walk_leg, walk_leg_arm]
+    pre_states: [zero, stand_&_plan, keep_&_plan, walk_leg_&_plan, walk_leg, walk_leg_arm, party_mimic_dance]
     controllers: [pd_zero, pd_stand]
 
   # 行走模式1
@@ -42,6 +42,11 @@ robot_states:
     trigger_topic: /walk_mode2
     pre_states: [stand_&_plan, walk_leg_&_plan, stand, walk_leg]
     controllers: [pd_zero, pd_stand, rl_walk_leg_shoulder]
+  # PartyMimic 舞蹈模式（29-DOF 全身跟踪，首帧自动对齐 yaw + 2s 平滑引入）
+  party_mimic_dance:
+    trigger_topic: /dance_mode
+    pre_states: [stand]
+    controllers: [pm_dance]
 
   # plan模式
   stand_&_plan:
@@ -306,6 +311,75 @@ controllers:
       intra_op_threads: 1   # 算子内并行线程数（实时控制用 1，禁止 fork worker 到隔离核外）
     lpf_conf:
       wc: 100.
+      ts: 0.001
+      paralle_list:
+        - left_ankle_pitch_joint
+        - left_ankle_roll_joint
+        - right_ankle_pitch_joint
+        - right_ankle_roll_joint
+
+  # PartyMimic 29-DOF 舞蹈策略（f1_dance_v6b_s0_last_deploy.onnx, 50 Hz）
+  # 关节顺序/q0/kp/kd/action_scale 与 deliver/deploy_kit/f1_dance_v6b_s0/f1_dance_v6b_s0_last_deploy.yaml 逐项一致
+  pm_dance:
+    joint_list: [left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_pitch_joint, left_ankle_pitch_joint, left_ankle_roll_joint,
+                 right_hip_pitch_joint, right_hip_roll_joint, right_hip_yaw_joint, right_knee_pitch_joint, right_ankle_pitch_joint, right_ankle_roll_joint,
+                 lumbar_yaw_joint, lumbar_roll_joint, lumbar_pitch_joint,
+                 left_shoulder_pitch_joint, left_shoulder_roll_joint, left_shoulder_yaw_joint, left_elbow_pitch_joint, left_elbow_yaw_joint, left_wrist_pitch_joint, left_wrist_roll_joint,
+                 right_shoulder_pitch_joint, right_shoulder_roll_joint, right_shoulder_yaw_joint, right_elbow_pitch_joint, right_elbow_yaw_joint, right_wrist_pitch_joint, right_wrist_roll_joint]
+    init_state: [-0.2915, 0.0, 0.0, 0.45, -0.1585, 0.0,
+                 -0.2915, 0.0, 0.0, 0.45, -0.1585, 0.0,
+                 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
+                 70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
+                 90.0, 70.0, 100.0,
+                 40.0, 40.0, 40.0, 30.0, 20.0, 15.0, 15.0,
+                 40.0, 40.0, 40.0, 30.0, 20.0, 15.0, 15.0]
+    damping:    [9.5, 9.0, 4.2, 6.9, 4.6, 2.4,
+                 9.5, 9.0, 4.2, 6.9, 4.6, 2.4,
+                 8.0, 8.0, 8.0,
+                 4.0, 4.0, 2.0, 1.9, 1.0, 1.0, 1.0,
+                 4.0, 4.0, 2.0, 1.9, 1.0, 1.0, 1.0]
+    action_scale: [0.4642857142857143, 0.4642857142857143, 0.3611111111111111, 0.3611111111111111, 1.0078125, 1.2133333333333334,
+                   0.4642857142857143, 0.4642857142857143, 0.3611111111111111, 0.3611111111111111, 1.0078125, 1.2133333333333334,
+                   0.4166666666666667, 0.5357142857142857, 0.45,
+                   0.125, 0.125, 0.125, 0.16666666666666666, 0.25, 0.16666666666666666, 0.16666666666666666,
+                   0.125, 0.125, 0.125, 0.16666666666666666, 0.25, 0.16666666666666666, 0.16666666666666666]
+    # 腰部并联 pitch/roll 严格钳位在 URDF 可达域内([-0.15,0.45] / [-0.25,0.25])，防止 LumbarParallelTransmission IK 越界保护停机；
+    # 其余关节留 ±0.5 rad PD 力矩裕度（不截断正常控制力矩）
+    joint_pos_min: [-2.0708, -0.8491, -2.0708, -0.5, -1.0236, -1.0236,
+                    -2.0708, -2.0708, -2.0708, -0.5, -1.0236, -1.0236,
+                    -1.5, -0.25, -0.15,
+                    -3.0, -2.5, -2.3, -0.5, -2.3, -0.9, -0.9,
+                    -3.0, -2.5, -2.3, -0.5, -2.3, -0.9, -0.9]
+    joint_pos_max: [2.0708, 2.0708, 2.0708, 2.0708, 1.0236, 1.0236,
+                    2.0708, 0.8491, 2.0708, 2.0708, 1.0236, 1.0236,
+                    1.5, 0.25, 0.45,
+                    2.0, 0.5, 2.3, 2.5, 2.3, 0.9, 0.9,
+                    2.0, 0.5, 2.3, 2.5, 2.3, 0.9, 0.9]
+    step_conf:
+      decimation: 20            # 1000 Hz / 20 = 50 Hz（与训练 control_dt=0.02s 严格一致）
+      handover_duration_s: 0.2  # 站立→舞蹈入口 200ms 指令平滑交接（含并联踝位置→力矩切换）
+    align_conf:
+      align_yaw: True           # 首帧对齐航向角（纯绕 Z 轴，保持重力投影严格不变）
+      lead_in_seconds: 2.0      # 策略闭环平滑引入：从当前站姿 2.0s 余弦过渡到参考轨迹第 0 帧
+      hold_first_seconds: 0.0   # 到达参考第 0 帧后可选静止保持秒数
+      tail_hold_frames: 12      # 末尾补齐 >= K+2 静帧，规避部署图末 11 帧速度语义差异
+      return_to_stand_seconds: 2.0  # 舞蹈结束后 2.0s 平滑回直立站姿，便于切回 stand_mode（设为 0 则保持末帧）
+    imu_conf:
+      imu_frame: torso          # 真机 dcu_x1.yaml 使用 body DCU（上身 IMU），按腰部运动学反算回 base_link 骨盆系；若换装骨盆独立 IMU 改为 pelvis
+      gyro_bias: [0.0, 0.0, 0.0]
+      max_tilt_rad: 0.85        # 倾角安全保护阈值（约 48.7°，舞蹈峰值约 31°；设为 0 关闭）
+    onnx_conf:
+      policy_file: cfg/control_module/policy/party_mimic/f1_dance_v6b_s0_last_deploy.onnx
+      motion_file: cfg/control_module/policy/party_mimic/reference/dance1_subject3_255_706.npz
+      actions_clip: 100.0
+      inter_op_threads: 1       # 实时控制保持单线程，禁止 fork worker 到隔离核外
+      intra_op_threads: 1
+    lpf_conf:
+      enabled: False            # PartyMimic 训练未开动作 LPF，默认直通；实机若需滤波可改为 True
+      wc: 100.0
       ts: 0.001
       paralle_list:
         - left_ankle_pitch_joint

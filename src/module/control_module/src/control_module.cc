@@ -36,15 +36,11 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
         trigger_topics_.insert(trigger_topic);
         subs_.push_back(core_.GetChannelHandle().GetSubscriber(trigger_topic));
         bool ret = aimrt::channel::Subscribe<std_msgs::msg::Float32>(subs_.back(),
-          [this, trigger_topic](const std::shared_ptr<const std_msgs::msg::Float32>& msg) {
-            if (Throttler(high_resolution_clock::now(), last_trigger_time_, milliseconds(1000)) && state_machine_.OnEvent(trigger_topic)) {
-              auto now_state = state_machine_.GetCurrentState();
-              auto controller_names = state_machine_.GetCurrentControllerNames();
-              for (auto name : controller_names) {
-                // printf("RestartController: %s\n", name.c_str());
-                controller_map_[name]->RestartController();
-              }
-              AIMRT_INFO("Trigger event: [{}] -> {}", trigger_topic, now_state);
+          [this, trigger_topic](const std::shared_ptr<const std_msgs::msg::Float32>& /*msg*/) {
+            std::lock_guard<std::mutex> lock(pending_mutex_);
+            if (Throttler(high_resolution_clock::now(), last_trigger_time_, milliseconds(1000))) {
+              pending_events_.push_back(trigger_topic);
+              pending_switch_.store(true);
             }
           });
         AIMRT_CHECK_ERROR_THROW(ret, "Subscribe failed.");
@@ -61,10 +57,13 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
 
         if (controller_name.substr(0, 3) == "rl_") {
           controller_map_[controller_name] = std::make_shared<RLController>(use_sim_handles_);
+        } else if (controller_name.substr(0, 3) == "pm_") {
+          controller_map_[controller_name] = std::make_shared<PartyMimicController>(use_sim_handles_);
         } else if (controller_name.substr(0, 3) == "pd_") {
           controller_map_[controller_name] = std::make_shared<PDController>(use_sim_handles_);
         } else {
           AIMRT_ERROR("Unknown controller type: {}", controller_name);
+          return false;
         }
         controller_map_[controller_name]->Init(iter->second);
       }
@@ -97,9 +96,9 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
       subs_.push_back(core_.GetChannelHandle().GetSubscriber(cfg_node["sub_imu_data_name"].as<std::string>()));
       ret &= aimrt::channel::Subscribe<sensor_msgs::msg::Imu>(subs_.back(), 
         [this](const std::shared_ptr<const sensor_msgs::msg::Imu>& msg) {
-          auto controller_names = state_machine_.GetCurrentControllerNames();
-          for (const auto& name : controller_names) {
-            controller_map_[name]->SetImuData(*msg);
+          // 广播到所有控制器（与 /joint_states 一致），保证切换到 PartyMimic/RL 的首帧即拥有最新 IMU 数据
+          for (const auto& controller : controller_map_) {
+            controller.second->SetImuData(*msg);
           }
         });
 
@@ -175,6 +174,35 @@ bool ControlModule::MainLoop() {
     while (run_flag_) {
       next_iteration_time += period;
       std::this_thread::sleep_until(next_iteration_time);
+
+      // 控制线程内应用切换请求：同周期完成状态切换 + 控制器复位 + 交接起点注入，避免线程竞争与首帧跳变
+      if (pending_switch_.exchange(false)) {
+        my_ros2_proto::msg::JointCommand prev_cmd = cmd_msg;
+        for (size_t i = 0; i < prev_cmd.name.size(); ++i) {
+          auto off_it = joint_offset_map_.find(prev_cmd.name[i]);
+          if (off_it != joint_offset_map_.end()) {
+            prev_cmd.position[i] -= off_it->second;
+          }
+        }
+        std::vector<std::string> events;
+        {
+          std::lock_guard<std::mutex> lock(pending_mutex_);
+          events.swap(pending_events_);
+        }
+        for (const auto& ev : events) {
+          if (state_machine_.OnEvent(ev)) {
+            const auto now_state = state_machine_.GetCurrentState();
+            const auto names = state_machine_.GetCurrentControllerNames();
+            for (const auto& name : names) {
+              controller_map_[name]->RestartController();
+            }
+            for (const auto& name : names) {
+              controller_map_[name]->SetTransitionStartCommand(prev_cmd, freq_);
+            }
+            AIMRT_INFO("Trigger event: [{}] -> {}", ev, now_state);
+          }
+        }
+      }
 
       auto controller_names = state_machine_.GetCurrentControllerNames();
       for (const auto& name : controller_names) {

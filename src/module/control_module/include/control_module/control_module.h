@@ -1,9 +1,14 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <memory>
+#include <mutex>
 #include <set>
+#include <string>
+#include <vector>
 #include "aimrt_module_cpp_interface/module_base.h"
+#include "control_module/party_mimic_controller.h"
 #include "control_module/pd_controller.h"
 #include "control_module/rl_controller.h"
 #include "control_module/state_machine.h"
@@ -46,6 +51,9 @@ class ControlModule : public aimrt::ModuleBase {
   int32_t rt_priority_{};  // rl_control_pub_thread 实时优先级（SCHED_FIFO）
   int32_t bind_cpu_{};     // rl_control_pub_thread 绑核
   std::atomic_bool run_flag_{true};
+  std::mutex pending_mutex_;
+  std::vector<std::string> pending_events_;
+  std::atomic_bool pending_switch_{false};
   time_point<high_resolution_clock> last_trigger_time_;
 };
 

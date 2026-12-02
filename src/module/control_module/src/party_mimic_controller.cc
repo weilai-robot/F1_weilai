@@ -1,0 +1,622 @@
+#include "control_module/party_mimic_controller.h"
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+#include "control_module/global.h"
+
+namespace xyber_x1_infer::rl_control_module {
+
+namespace {
+
+constexpr double kMotionFps = 50.0;
+constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
+
+vector_t LoadVector(const YAML::Node& node, size_t expected_size, const std::string& name) {
+  auto vec = node.as<std::vector<double>>();
+  if (vec.size() != expected_size) {
+    throw std::runtime_error("PartyMimicController: '" + name + "' length (" +
+                             std::to_string(vec.size()) + ") != joint_list size (" +
+                             std::to_string(expected_size) + ")");
+  }
+  return Eigen::Map<const vector_t>(vec.data(), static_cast<Eigen::Index>(vec.size()));
+}
+
+int FindJointIndex(const std::vector<std::string>& joints, const std::string& target) {
+  for (size_t i = 0; i < joints.size(); ++i) {
+    if (joints[i] == target) return static_cast<int>(i);
+  }
+  return -1;
+}
+
+}  // namespace
+
+PartyMimicController::PartyMimicController(bool use_sim_handles)
+    : ControllerBase(use_sim_handles),
+      memory_info_(Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault)) {}
+
+void PartyMimicController::Init(const YAML::Node& cfg_node) {
+  joint_names_ = cfg_node["joint_list"].as<std::vector<std::string>>();
+  num_joints_ = static_cast<int>(joint_names_.size());
+  if (num_joints_ <= 0) {
+    throw std::runtime_error("PartyMimicController: joint_list is empty");
+  }
+
+  joint_state_data_.name = joint_names_;
+  joint_state_data_.position.assign(joint_names_.size(), 0.0);
+  joint_state_data_.velocity.assign(joint_names_.size(), 0.0);
+  joint_state_data_.effort.assign(joint_names_.size(), 0.0);
+
+  joint_conf_.init_state = LoadVector(cfg_node["init_state"], joint_names_.size(), "init_state");
+  joint_conf_.stiffness = LoadVector(cfg_node["stiffness"], joint_names_.size(), "stiffness");
+  joint_conf_.damping = LoadVector(cfg_node["damping"], joint_names_.size(), "damping");
+  default_joint_pos_vec_.assign(joint_conf_.init_state.data(),
+                                joint_conf_.init_state.data() + joint_conf_.init_state.size());
+
+  // action_scale: supports per-joint sequence (PartyMimic standard) or scalar fallback
+  if (!cfg_node["action_scale"]) {
+    throw std::runtime_error("PartyMimicController: missing 'action_scale'");
+  }
+  if (cfg_node["action_scale"].IsSequence()) {
+    action_scale_ = LoadVector(cfg_node["action_scale"], joint_names_.size(), "action_scale");
+  } else {
+    action_scale_ = vector_t::Constant(num_joints_, cfg_node["action_scale"].as<double>());
+  }
+
+  // Optional return-to-stand target pose (defaults to default_joint_pos / init_state)
+  if (cfg_node["return_stand_pos"]) {
+    const auto v = LoadVector(cfg_node["return_stand_pos"], joint_names_.size(), "return_stand_pos");
+    return_stand_pos_.assign(v.data(), v.data() + v.size());
+  } else {
+    return_stand_pos_ = default_joint_pos_vec_;
+  }
+
+  // Optional joint position target limits (protects parallel linkage IK & mechanical stops)
+  if (cfg_node["joint_pos_min"] && cfg_node["joint_pos_max"]) {
+    joint_pos_min_ = LoadVector(cfg_node["joint_pos_min"], joint_names_.size(), "joint_pos_min");
+    joint_pos_max_ = LoadVector(cfg_node["joint_pos_max"], joint_names_.size(), "joint_pos_max");
+    for (int i = 0; i < num_joints_; ++i) {
+      if (joint_pos_min_(i) > joint_pos_max_(i)) {
+        throw std::runtime_error("PartyMimicController: joint_pos_min > joint_pos_max at " +
+                                 joint_names_[static_cast<size_t>(i)]);
+      }
+    }
+    has_joint_limits_ = true;
+  }
+
+  // Step / handover configuration
+  if (cfg_node["step_conf"]) {
+    const auto& sc = cfg_node["step_conf"];
+    if (sc["decimation"]) step_conf_.decimation = sc["decimation"].as<int>();
+    if (sc["handover_duration_s"]) {
+      step_conf_.handover_duration_s = sc["handover_duration_s"].as<double>();
+    }
+  }
+  if (step_conf_.decimation <= 0) {
+    throw std::runtime_error("PartyMimicController: decimation must be > 0");
+  }
+
+  // First-frame alignment & tail configuration
+  if (cfg_node["align_conf"]) {
+    const auto& ac = cfg_node["align_conf"];
+    if (ac["align_yaw"]) align_cfg_.align_yaw = ac["align_yaw"].as<bool>();
+    if (ac["lead_in_seconds"]) {
+      align_cfg_.lead_in_frames =
+          static_cast<int>(std::lround(ac["lead_in_seconds"].as<double>() * kMotionFps));
+    }
+    if (ac["hold_first_seconds"]) {
+      align_cfg_.hold_first_frames =
+          static_cast<int>(std::lround(ac["hold_first_seconds"].as<double>() * kMotionFps));
+    }
+    if (ac["tail_hold_frames"]) {
+      align_cfg_.tail_hold_frames = ac["tail_hold_frames"].as<int>();
+    }
+    if (ac["return_to_stand_seconds"]) {
+      align_cfg_.return_to_stand_frames =
+          static_cast<int>(std::lround(ac["return_to_stand_seconds"].as<double>() * kMotionFps));
+    }
+  }
+
+  // IMU configuration (torso body DCU vs pelvis base_link)
+  if (cfg_node["imu_conf"]) {
+    const auto& ic = cfg_node["imu_conf"];
+    if (ic["imu_frame"]) {
+      const std::string frame = ic["imu_frame"].as<std::string>();
+      if (frame == "torso" || frame == "body") {
+        imu_conf_.use_torso_imu = true;
+      } else if (frame == "pelvis" || frame == "base_link") {
+        imu_conf_.use_torso_imu = false;
+      } else {
+        throw std::runtime_error("PartyMimicController: unknown imu_frame '" + frame +
+                                 "' (expected 'torso' or 'pelvis')");
+      }
+    }
+    if (ic["gyro_bias"]) {
+      auto gb = ic["gyro_bias"].as<std::vector<double>>();
+      if (gb.size() != 3) {
+        throw std::runtime_error("PartyMimicController: gyro_bias must have 3 elements");
+      }
+      imu_conf_.gyro_bias = {gb[0], gb[1], gb[2]};
+    }
+    if (ic["max_tilt_rad"]) {
+      imu_conf_.max_tilt_rad = ic["max_tilt_rad"].as<double>();
+    }
+  }
+
+  lumbar_yaw_idx_ = FindJointIndex(joint_names_, "lumbar_yaw_joint");
+  lumbar_roll_idx_ = FindJointIndex(joint_names_, "lumbar_roll_joint");
+  lumbar_pitch_idx_ = FindJointIndex(joint_names_, "lumbar_pitch_joint");
+  if (imu_conf_.use_torso_imu &&
+      (lumbar_yaw_idx_ < 0 || lumbar_roll_idx_ < 0 || lumbar_pitch_idx_ < 0)) {
+    throw std::runtime_error(
+        "PartyMimicController: imu_frame=torso requires lumbar_{yaw,roll,pitch}_joint in "
+        "joint_list");
+  }
+
+  // ONNX & motion paths
+  const auto& oc = cfg_node["onnx_conf"];
+  onnx_conf_.policy_file = oc["policy_file"].as<std::string>();
+  onnx_conf_.motion_file = oc["motion_file"].as<std::string>();
+  if (oc["actions_clip"]) onnx_conf_.actions_clip = oc["actions_clip"].as<double>();
+  onnx_conf_.inter_op_threads = oc["inter_op_threads"] ? oc["inter_op_threads"].as<int>() : 1;
+  onnx_conf_.intra_op_threads = oc["intra_op_threads"] ? oc["intra_op_threads"].as<int>() : 1;
+
+  // Low-pass filter configuration (defaults disabled for PartyMimic)
+  if (cfg_node["lpf_conf"]) {
+    const auto& lc = cfg_node["lpf_conf"];
+    if (lc["enabled"]) lpf_conf_.enabled = lc["enabled"].as<bool>();
+    if (lc["wc"]) lpf_conf_.wc = lc["wc"].as<double>();
+    if (lc["ts"]) lpf_conf_.ts = lc["ts"].as<double>();
+    if (lc["paralle_list"]) {
+      auto plist = lc["paralle_list"].as<std::vector<std::string>>();
+      lpf_conf_.paralle_list = std::set<std::string>(plist.begin(), plist.end());
+    }
+  }
+
+  // Load ONNX model & reference motion clip upfront (fail fast before enabling control loop)
+  LoadModel();
+  raw_clip_ = party_mimic::LoadMotionNpz(onnx_conf_.motion_file, joint_names_);
+
+  actions_.assign(static_cast<size_t>(num_joints_), 0.0f);
+  propri_.joint_pos.assign(static_cast<size_t>(num_joints_), 0.0);
+  propri_.joint_vel.assign(static_cast<size_t>(num_joints_), 0.0);
+
+  handover_start_pos_.assign(joint_names_.size(), 0.0);
+  handover_start_kp_.assign(joint_names_.size(), 0.0);
+  handover_start_kd_.assign(joint_names_.size(), 0.0);
+  handover_start_effort_.assign(joint_names_.size(), 0.0);
+
+  low_pass_filters_.clear();
+  for (int i = 0; i < num_joints_; ++i) {
+    low_pass_filters_.emplace_back(lpf_conf_.wc, lpf_conf_.ts);
+  }
+
+  AIMRT_INFO(
+      "[PartyMimic] Initialized: policy='{}', motion='{}' ({} frames @ {:.1f} Hz), "
+      "J={}, H={}, K={}, decimation={}, imu_frame={}, align_yaw={}, lead_in={}f, return_stand={}f, "
+      "lpf={}",
+      onnx_conf_.policy_file, onnx_conf_.motion_file, raw_clip_.num_frames, raw_clip_.fps,
+      num_joints_, history_steps_, goal_frames_, step_conf_.decimation,
+      imu_conf_.use_torso_imu ? "torso->pelvis" : "pelvis", align_cfg_.align_yaw,
+      align_cfg_.lead_in_frames, align_cfg_.return_to_stand_frames, lpf_conf_.enabled);
+}
+
+void PartyMimicController::LoadModel() {
+  onnx_env_ = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "PartyMimicOnnxController");
+  Ort::SessionOptions session_options;
+  session_options.SetInterOpNumThreads(onnx_conf_.inter_op_threads);
+  session_options.SetIntraOpNumThreads(onnx_conf_.intra_op_threads);
+  session_options.AddConfigEntry("session.intra_op.allow_spinning", "0");
+
+  session_ptr_ = std::make_unique<Ort::Session>(*onnx_env_, onnx_conf_.policy_file.c_str(),
+                                                session_options);
+
+  input_name_storage_.clear();
+  output_name_storage_.clear();
+  input_names_.clear();
+  output_names_.clear();
+  input_shapes_.clear();
+
+  idx_in_proprio_ = -1;
+  idx_in_root_quat_hist_ = -1;
+  idx_in_ref_joint_pos_ = -1;
+  idx_in_ref_root_ = -1;
+  idx_out_action_ = -1;
+
+  Ort::AllocatorWithDefaultOptions allocator;
+  const size_t num_inputs = session_ptr_->GetInputCount();
+  input_name_storage_.reserve(num_inputs);
+  for (size_t i = 0; i < num_inputs; ++i) {
+    auto name_alloc = session_ptr_->GetInputNameAllocated(i, allocator);
+    input_name_storage_.emplace_back(name_alloc.get());
+    const auto shape = session_ptr_->GetInputTypeInfo(i).GetTensorTypeAndShapeInfo().GetShape();
+    input_shapes_.push_back(shape);
+    if (input_name_storage_.back() == "proprio") idx_in_proprio_ = static_cast<int>(i);
+    else if (input_name_storage_.back() == "root_quat_hist") idx_in_root_quat_hist_ = static_cast<int>(i);
+    else if (input_name_storage_.back() == "ref_joint_pos") idx_in_ref_joint_pos_ = static_cast<int>(i);
+    else if (input_name_storage_.back() == "ref_root") idx_in_ref_root_ = static_cast<int>(i);
+  }
+  for (const auto& s : input_name_storage_) {
+    input_names_.push_back(s.c_str());
+  }
+
+  const size_t num_outputs = session_ptr_->GetOutputCount();
+  output_name_storage_.reserve(num_outputs);
+  for (size_t i = 0; i < num_outputs; ++i) {
+    auto name_alloc = session_ptr_->GetOutputNameAllocated(i, allocator);
+    output_name_storage_.emplace_back(name_alloc.get());
+    if (output_name_storage_.back() == "action") idx_out_action_ = static_cast<int>(i);
+  }
+  for (const auto& s : output_name_storage_) {
+    output_names_.push_back(s.c_str());
+  }
+
+  if (idx_in_proprio_ < 0 || idx_in_root_quat_hist_ < 0 || idx_in_ref_joint_pos_ < 0 ||
+      idx_in_ref_root_ < 0 || idx_out_action_ < 0) {
+    throw std::runtime_error(
+        "PartyMimicController: ONNX graph must have inputs {proprio, root_quat_hist, "
+        "ref_joint_pos, ref_root} and output {action}");
+  }
+
+  auto flat_dim = [](const std::vector<int64_t>& sh) -> int64_t {
+    int64_t total = 1;
+    for (int64_t d : sh) total *= d;
+    return total;
+  };
+
+  const int64_t proprio_dim = flat_dim(input_shapes_[static_cast<size_t>(idx_in_proprio_)]);
+  const int64_t quat_dim = flat_dim(input_shapes_[static_cast<size_t>(idx_in_root_quat_hist_)]);
+  const int64_t ref_jp_dim = flat_dim(input_shapes_[static_cast<size_t>(idx_in_ref_joint_pos_)]);
+  const int64_t ref_root_dim = flat_dim(input_shapes_[static_cast<size_t>(idx_in_ref_root_)]);
+
+  const int64_t P = 3 * static_cast<int64_t>(num_joints_) + 6;
+  if (proprio_dim <= 0 || proprio_dim % P != 0) {
+    throw std::runtime_error("PartyMimicController: invalid proprio input size " +
+                             std::to_string(proprio_dim));
+  }
+  history_steps_ = static_cast<int>(proprio_dim / P);
+  if (quat_dim != static_cast<int64_t>(history_steps_) * 8) {
+    throw std::runtime_error("PartyMimicController: root_quat_hist size mismatch");
+  }
+
+  if (ref_jp_dim <= 0 || ref_jp_dim % num_joints_ != 0) {
+    throw std::runtime_error("PartyMimicController: invalid ref_joint_pos input size " +
+                             std::to_string(ref_jp_dim));
+  }
+  const int64_t window = ref_jp_dim / num_joints_;
+  if (window < 3 || ref_root_dim != window * 7) {
+    throw std::runtime_error("PartyMimicController: ref_root size mismatch");
+  }
+  goal_frames_ = static_cast<int>(window - 2);
+
+  const auto out_shape =
+      session_ptr_->GetOutputTypeInfo(static_cast<size_t>(idx_out_action_))
+          .GetTensorTypeAndShapeInfo()
+          .GetShape();
+  if (flat_dim(out_shape) != num_joints_) {
+    throw std::runtime_error("PartyMimicController: ONNX action output size != num_joints");
+  }
+}
+
+void PartyMimicController::RestartController() {
+  is_first_frame_.store(true);
+  loop_count_ = 0;
+  fault_mode_ = FaultMode::kNone;
+  logged_clip_start_ = false;
+  logged_clip_finish_ = false;
+  has_handover_ = false;
+  handover_steps_total_ = 0;
+  handover_step_count_ = 0;
+  std::fill(actions_.begin(), actions_.end(), 0.0f);
+}
+
+void PartyMimicController::SetTransitionStartCommand(
+    const my_ros2_proto::msg::JointCommand& prev_cmd, int32_t control_freq) {
+  if (step_conf_.handover_duration_s <= 0.0 || control_freq <= 0 || prev_cmd.name.empty()) {
+    has_handover_ = false;
+    return;
+  }
+  std::unordered_map<std::string, size_t> prev_index;
+  prev_index.reserve(prev_cmd.name.size());
+  for (size_t i = 0; i < prev_cmd.name.size(); ++i) {
+    prev_index[prev_cmd.name[i]] = i;
+  }
+  for (size_t i = 0; i < joint_names_.size(); ++i) {
+    const auto it = prev_index.find(joint_names_[i]);
+    if (it == prev_index.end()) {
+      has_handover_ = false;
+      return;
+    }
+    const size_t pi = it->second;
+    handover_start_pos_[i] = prev_cmd.position[pi];
+    handover_start_kp_[i] = prev_cmd.stiffness[pi];
+    handover_start_kd_[i] = prev_cmd.damping[pi];
+    handover_start_effort_[i] = prev_cmd.effort[pi];
+  }
+  handover_steps_total_ =
+      std::max(1, static_cast<int>(std::lround(step_conf_.handover_duration_s * control_freq)));
+  handover_step_count_ = 0;
+  has_handover_ = true;
+}
+
+bool PartyMimicController::UpdateStateEstimation() {
+  {
+    std::shared_lock<std::shared_mutex> lock(joint_state_mutex_);
+    for (int i = 0; i < num_joints_; ++i) {
+      const size_t ui = static_cast<size_t>(i);
+      propri_.joint_pos[ui] = joint_state_data_.position[ui];
+      propri_.joint_vel[ui] = joint_state_data_.velocity[ui];
+    }
+  }
+
+  party_mimic::Vec4d raw_q{};
+  party_mimic::Vec3d raw_w{};
+  {
+    std::shared_lock<std::shared_mutex> lock(imu_mutex_);
+    raw_q = {imu_data_.orientation.w, imu_data_.orientation.x, imu_data_.orientation.y,
+             imu_data_.orientation.z};
+    raw_w = {imu_data_.angular_velocity.x, imu_data_.angular_velocity.y,
+             imu_data_.angular_velocity.z};
+  }
+  for (size_t i = 0; i < 3; ++i) {
+    raw_w[i] -= imu_conf_.gyro_bias[i];
+  }
+
+  const double qnorm = std::sqrt(raw_q[0] * raw_q[0] + raw_q[1] * raw_q[1] + raw_q[2] * raw_q[2] +
+                                 raw_q[3] * raw_q[3]);
+  const bool w_finite = std::isfinite(raw_w[0]) && std::isfinite(raw_w[1]) &&
+                        std::isfinite(raw_w[2]);
+  if (!std::isfinite(qnorm) || qnorm < 0.5 || !w_finite) {
+    propri_.imu_valid = false;
+    return false;
+  }
+  for (size_t i = 0; i < 4; ++i) {
+    raw_q[i] /= qnorm;
+  }
+
+  if (imu_conf_.use_torso_imu) {
+    party_mimic::CompensateTorsoImuToPelvis(
+        raw_q, raw_w, propri_.joint_pos[static_cast<size_t>(lumbar_yaw_idx_)],
+        propri_.joint_pos[static_cast<size_t>(lumbar_roll_idx_)],
+        propri_.joint_pos[static_cast<size_t>(lumbar_pitch_idx_)],
+        propri_.joint_vel[static_cast<size_t>(lumbar_yaw_idx_)],
+        propri_.joint_vel[static_cast<size_t>(lumbar_roll_idx_)],
+        propri_.joint_vel[static_cast<size_t>(lumbar_pitch_idx_)], propri_.base_quat_wxyz,
+        propri_.base_ang_vel);
+  } else {
+    propri_.base_quat_wxyz = raw_q;
+    propri_.base_ang_vel = raw_w;
+  }
+  propri_.imu_valid = true;
+  return true;
+}
+
+void PartyMimicController::Update() {
+  const bool imu_ok = UpdateStateEstimation();
+
+  if (is_first_frame_.load()) {
+    if (!imu_ok) {
+      if (fault_mode_ != FaultMode::kInvalidImuAtStart) {
+        fault_mode_ = FaultMode::kInvalidImuAtStart;
+        AIMRT_ERROR(
+            "[PartyMimic] Refusing to start: invalid/zero IMU quaternion! Holding previous pose.");
+      }
+      return;
+    }
+
+    // First-frame alignment + trajectory construction + history fill
+    const auto summary = runtime_.Reset(raw_clip_, default_joint_pos_vec_, history_steps_,
+                                        goal_frames_, align_cfg_, propri_.joint_pos,
+                                        propri_.joint_vel, propri_.base_ang_vel,
+                                        propri_.base_quat_wxyz, return_stand_pos_);
+
+    for (int i = 0; i < num_joints_; ++i) {
+      const size_t ui = static_cast<size_t>(i);
+      if (lpf_conf_.paralle_list.find(joint_names_[ui]) == lpf_conf_.paralle_list.end()) {
+        low_pass_filters_[ui].init(propri_.joint_pos[ui]);
+      } else {
+        low_pass_filters_[ui].init(0.0);
+      }
+    }
+
+    AIMRT_INFO(
+        "[PartyMimic] Aligned frame 0: delta_yaw={:.2f} deg, max|q_ref0-q_cur|={:.3f} rad, "
+        "lead_in={}f ({:.2f}s), clip={}f ({:.2f}s), return={}f ({:.2f}s), total={}f",
+        summary.delta_yaw_rad * kRadToDeg, summary.max_init_joint_diff_rad, summary.lead_in_frames,
+        summary.lead_in_frames / kMotionFps, summary.clip_frames, summary.clip_frames / kMotionFps,
+        summary.return_frames, summary.return_frames / kMotionFps, summary.total_frames);
+
+    ComputeActions();
+    is_first_frame_.store(false);
+    loop_count_ = 1;
+    return;
+  }
+
+  if (fault_mode_ != FaultMode::kNone) {
+    return;
+  }
+
+  // Runtime tilt safety check
+  if (imu_ok && imu_conf_.max_tilt_rad > 0.0) {
+    const double tilt = party_mimic::TiltAngleFromQuat(propri_.base_quat_wxyz);
+    if (tilt > imu_conf_.max_tilt_rad) {
+      fault_mode_ = FaultMode::kTiltCutoff;
+      AIMRT_ERROR(
+          "[PartyMimic] Safety tilt cutoff triggered! tilt={:.1f} deg > limit={:.1f} deg at frame "
+          "{}/{} -> switching to passive damping.",
+          tilt * kRadToDeg, imu_conf_.max_tilt_rad * kRadToDeg, runtime_.frame_index(),
+          runtime_.total_frames());
+      return;
+    }
+  }
+
+  // 50 Hz policy tick (e.g., loop_count_ == 20, 40, 60... at 1000 Hz)
+  if (loop_count_ % step_conf_.decimation == 0) {
+    runtime_.ActAndAdvance(actions_);
+    runtime_.Observe(propri_.joint_pos, propri_.joint_vel, propri_.base_ang_vel,
+                     propri_.base_quat_wxyz);
+    ComputeActions();
+
+    if (!logged_clip_start_ && !runtime_.in_lead_in()) {
+      logged_clip_start_ = true;
+      AIMRT_INFO("[PartyMimic] Lead-in complete -> playing reference clip frame 0 (eff frame {}).",
+                 runtime_.frame_index());
+    }
+    if (!logged_clip_finish_ && runtime_.clip_finished()) {
+      logged_clip_finish_ = true;
+      AIMRT_INFO("[PartyMimic] Reference clip finished at eff frame {}/{}.", runtime_.frame_index(),
+                 runtime_.total_frames());
+    }
+  }
+  ++loop_count_;
+}
+
+void PartyMimicController::ComputeActions() {
+  runtime_.FillOnnxInputs(buf_proprio_, buf_root_quat_hist_, buf_ref_joint_pos_, buf_ref_root_);
+
+  const size_t n_in = input_names_.size();
+  std::vector<Ort::Value> input_tensors;
+  input_tensors.reserve(n_in);
+  for (size_t i = 0; i < n_in; ++i) {
+    const int idx = static_cast<int>(i);
+    std::vector<float>* buf = nullptr;
+    if (idx == idx_in_proprio_) buf = &buf_proprio_;
+    else if (idx == idx_in_root_quat_hist_) buf = &buf_root_quat_hist_;
+    else if (idx == idx_in_ref_joint_pos_) buf = &buf_ref_joint_pos_;
+    else if (idx == idx_in_ref_root_) buf = &buf_ref_root_;
+    else {
+      throw std::runtime_error("PartyMimicController: unexpected ONNX input " +
+                               input_name_storage_[i]);
+    }
+    input_tensors.push_back(Ort::Value::CreateTensor<float>(
+        memory_info_, buf->data(), buf->size(), input_shapes_[i].data(), input_shapes_[i].size()));
+  }
+
+  std::vector<Ort::Value> output_values =
+      session_ptr_->Run(Ort::RunOptions{}, input_names_.data(), input_tensors.data(), n_in,
+                        output_names_.data(), output_names_.size());
+
+  const float* out_ptr =
+      output_values[static_cast<size_t>(idx_out_action_)].GetTensorData<float>();
+  const float clip = static_cast<float>(onnx_conf_.actions_clip);
+  for (int i = 0; i < num_joints_; ++i) {
+    float a = out_ptr[i];
+    if (!std::isfinite(a)) a = 0.0f;
+    actions_[static_cast<size_t>(i)] = std::clamp(a, -clip, clip);
+  }
+}
+
+my_ros2_proto::msg::JointCommand PartyMimicController::GetJointCmdData() {
+  my_ros2_proto::msg::JointCommand joint_cmd;
+  joint_cmd.name = joint_names_;
+  joint_cmd.position.resize(joint_names_.size(), 0.0);
+  joint_cmd.velocity.resize(joint_names_.size(), 0.0);
+  joint_cmd.effort.resize(joint_names_.size(), 0.0);
+  joint_cmd.stiffness.resize(joint_names_.size(), 0.0);
+  joint_cmd.damping.resize(joint_names_.size(), 0.0);
+
+  // Fault fallback 1: invalid IMU at start -> hold previous command safely
+  if (fault_mode_ == FaultMode::kInvalidImuAtStart) {
+    for (int i = 0; i < num_joints_; ++i) {
+      const size_t ui = static_cast<size_t>(i);
+      if (has_handover_) {
+        joint_cmd.position[ui] = handover_start_pos_[ui];
+        joint_cmd.stiffness[ui] = handover_start_kp_[ui];
+        joint_cmd.damping[ui] = handover_start_kd_[ui];
+        joint_cmd.effort[ui] = handover_start_effort_[ui];
+      } else {
+        joint_cmd.position[ui] = propri_.joint_pos[ui];
+        joint_cmd.stiffness[ui] = 0.0;
+        joint_cmd.damping[ui] = joint_conf_.damping(i);
+        joint_cmd.effort[ui] = 0.0;
+      }
+    }
+    return joint_cmd;
+  }
+
+  // Fault fallback 2: tilt cutoff -> passive damping (kp=0)
+  if (fault_mode_ == FaultMode::kTiltCutoff) {
+    for (int i = 0; i < num_joints_; ++i) {
+      const size_t ui = static_cast<size_t>(i);
+      const bool is_parallel =
+          lpf_conf_.paralle_list.find(joint_names_[ui]) != lpf_conf_.paralle_list.end();
+      if (is_parallel) {
+        joint_cmd.position[ui] = 0.0;
+        joint_cmd.effort[ui] = -joint_conf_.damping(i) * propri_.joint_vel[ui];
+        joint_cmd.stiffness[ui] = 0.0;
+        joint_cmd.damping[ui] = 0.0;
+      } else {
+        joint_cmd.position[ui] = propri_.joint_pos[ui];
+        joint_cmd.effort[ui] = 0.0;
+        joint_cmd.stiffness[ui] = 0.0;
+        joint_cmd.damping[ui] = joint_conf_.damping(i);
+      }
+    }
+    return joint_cmd;
+  }
+
+  // Handover blend factor w in (0, 1]
+  double w = 1.0;
+  if (has_handover_ && handover_step_count_ < handover_steps_total_) {
+    ++handover_step_count_;
+    w = static_cast<double>(handover_step_count_) / static_cast<double>(handover_steps_total_);
+    w = std::clamp(w, 0.0, 1.0);
+  }
+
+  for (int i = 0; i < num_joints_; ++i) {
+    const size_t ui = static_cast<size_t>(i);
+    double pos_des = static_cast<double>(actions_[ui]) * action_scale_(i) +
+                     joint_conf_.init_state(i);
+    if (has_joint_limits_) {
+      pos_des = std::clamp(pos_des, joint_pos_min_(i), joint_pos_max_(i));
+    }
+
+    const double kp = joint_conf_.stiffness(i);
+    const double kd = joint_conf_.damping(i);
+    const bool is_parallel =
+        lpf_conf_.paralle_list.find(joint_names_[ui]) != lpf_conf_.paralle_list.end();
+
+    if (!is_parallel) {
+      double pos_out = pos_des;
+      if (lpf_conf_.enabled) {
+        low_pass_filters_[ui].input(pos_des);
+        pos_out = low_pass_filters_[ui].output();
+      }
+      if (w < 1.0) {
+        joint_cmd.position[ui] = (1.0 - w) * handover_start_pos_[ui] + w * pos_out;
+        joint_cmd.effort[ui] = (1.0 - w) * handover_start_effort_[ui];
+        joint_cmd.stiffness[ui] = (1.0 - w) * handover_start_kp_[ui] + w * kp;
+        joint_cmd.damping[ui] = (1.0 - w) * handover_start_kd_[ui] + w * kd;
+      } else {
+        joint_cmd.position[ui] = pos_out;
+        joint_cmd.effort[ui] = 0.0;
+        joint_cmd.stiffness[ui] = kp;
+        joint_cmd.damping[ui] = kd;
+      }
+    } else {
+      double tau_des = kp * (pos_des - propri_.joint_pos[ui]) + kd * (0.0 - propri_.joint_vel[ui]);
+      double tau_out = tau_des;
+      if (lpf_conf_.enabled) {
+        low_pass_filters_[ui].input(tau_des);
+        tau_out = low_pass_filters_[ui].output();
+      }
+      if (w < 1.0) {
+        // Keep previous position valid while ramping prev_kp -> 0 so AnkleParallelTransmission IK
+        // stays valid and smoothly hands over from position MIT mode to joint-torque mode.
+        joint_cmd.position[ui] = handover_start_pos_[ui];
+        joint_cmd.effort[ui] = (1.0 - w) * handover_start_effort_[ui] + w * tau_out;
+        joint_cmd.stiffness[ui] = (1.0 - w) * handover_start_kp_[ui];
+        joint_cmd.damping[ui] = (1.0 - w) * handover_start_kd_[ui];
+      } else {
+        joint_cmd.position[ui] = 0.0;
+        joint_cmd.effort[ui] = tau_out;
+        joint_cmd.stiffness[ui] = 0.0;
+        joint_cmd.damping[ui] = 0.0;
+      }
+    }
+  }
+  return joint_cmd;
+}
+
+}  // namespace xyber_x1_infer::rl_control_module

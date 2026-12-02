@@ -1,0 +1,18 @@
+[
+ {
+  "file": "reference/dance1_subject3_255_706.npz",
+  "clip": "dance1_subject3_255_706",
+  "skill": "dance",
+  "kind": "acceptance-trained",
+  "frames": 750,
+  "seconds": 15.0,
+  "v_mean_mps": "",
+  "replay_success": true,
+  "fell_at": null,
+  "joint_err_rad": 0.0318,
+  "body_err_mm": 8.7,
+  "min_base_z": 0.537,
+  "gates_failed": "",
+  "source": "data/testsets/f1_dance_accept/dance1_subject3_255_706.npz"
+ }
+]
