@@ -20,16 +20,19 @@ namespace param_utils_detail {
 // double so a string like "300" still range-checks into uint8_t correctly
 // (direct strtoul into uint8_t would silently truncate).
 inline bool Parse(const std::string& s, long long& out) {
+  if (s.empty()) return false;
   char* end = nullptr;
   errno = 0;
   out = std::strtoll(s.c_str(), &end, 10);
-  return end != nullptr && *end == '\0' && errno != ERANGE;
+  return end != s.c_str() && *end == '\0' && errno != ERANGE;
 }
 
 inline bool Parse(const std::string& s, long double& out) {
+  if (s.empty()) return false;
   char* end = nullptr;
+  errno = 0;
   out = std::strtold(s.c_str(), &end);
-  return end != nullptr && *end == '\0';
+  return end != s.c_str() && *end == '\0' && errno != ERANGE;
 }
 
 }  // namespace param_utils_detail

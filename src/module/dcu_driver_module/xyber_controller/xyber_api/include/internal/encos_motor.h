@@ -49,6 +49,7 @@ class EncosMotor : public xyber::Actuator {
   void SetPosition(float pos) override;
   float GetPosition() override;
 
+  const xyber::MitParam& GetMitParam() const { return mit_param_; }
   void SetMitParam(xyber::MitParam param) override { mit_param_ = param; }
   void SetMitCmd(float pos, float vel, float toq, float kp, float kd) override;
 

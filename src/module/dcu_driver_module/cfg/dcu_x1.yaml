@@ -140,12 +140,14 @@ dcu_network:              # DCU通信网络，请根据实机连接情况配置
         type: OMNI_PICKER
         can_id: 8
     channel_3:
+      # 实机四组测试确认：can_id=1 为右侧腰电机，can_id=2 为左侧腰电机
+      # （对调 can_id 后，pitch 正值由纯后仰翻正为纯前弯，同时保持 roll 正值纯左倾不变）
       - name: lumbar_left_actuator
         type: POWER_FLOW_R86
-        can_id: 1
+        can_id: 2
       - name: lumbar_right_actuator
         type: POWER_FLOW_R86
-        can_id: 2
+        can_id: 1
   
   - name: waist
     ecat_id: 2
@@ -157,14 +159,17 @@ dcu_network:              # DCU通信网络，请根据实机连接情况配置
         type: ENCOS_EC_A8116
         passage: 1
         motor_id: 1
+        kd_max: 20.0  # 腰部固件 PVT_KD 已调高至 0~20
       - name: left_hip_pitch_actuator
         type: ENCOS_EC_A8116
         passage: 2
         motor_id: 2
+        kd_max: 20.0  # 下肢固件 PVT_KD 已调高至 0~20
       - name: right_hip_pitch_actuator
         type: ENCOS_EC_A8116
         passage: 3
         motor_id: 3
+        kd_max: 20.0
       
   - name: left_leg
     ecat_id: 3
@@ -176,22 +181,27 @@ dcu_network:              # DCU通信网络，请根据实机连接情况配置
         type: ENCOS_EC_A8116
         passage: 2
         motor_id: 2
+        kd_max: 20.0
       - name: left_hip_yaw_actuator
         type: ENCOS_EC_A8116
         passage: 3
         motor_id: 3
+        kd_max: 20.0
       - name: left_knee_pitch_actuator
         type: ENCOS_EC_A8116
         passage: 4
         motor_id: 4
+        kd_max: 20.0
       - name: left_ankle_right_actuator
         type: ENCOS_EC_A4315
         passage: 5
         motor_id: 5
+        kd_max: 20.0
       - name: left_ankle_left_actuator
         type: ENCOS_EC_A4315
         passage: 6
         motor_id: 6
+        kd_max: 20.0
   
 
   - name: right_leg
@@ -204,22 +214,27 @@ dcu_network:              # DCU通信网络，请根据实机连接情况配置
         type: ENCOS_EC_A8116
         passage: 2
         motor_id: 2
+        kd_max: 20.0
       - name: right_hip_yaw_actuator
         type: ENCOS_EC_A8116
         passage: 3
         motor_id: 3
+        kd_max: 20.0
       - name: right_knee_pitch_actuator
         type: ENCOS_EC_A8116
         passage: 4
         motor_id: 4
+        kd_max: 20.0
       - name: right_ankle_left_actuator
         type: ENCOS_EC_A4315
         passage: 5
         motor_id: 5
+        kd_max: 20.0
       - name: right_ankle_right_actuator
         type: ENCOS_EC_A4315
         passage: 6
         motor_id: 6
+        kd_max: 20.0
 
 transmission:                               # 传动层配置
   - name: left_shoulder_pitch_trans         # 传动索引名称
@@ -321,8 +336,8 @@ transmission:                               # 传动层配置
     actuator_left: lumbar_left_actuator
     actuator_right: lumbar_right_actuator
     # 约定: motor_raw * direction > 0 表示该侧曲柄末端向下推(躯干前弯/+pitch方向)。
-    # 实机测试 raw right=-0.25 导致右倾(右曲柄上抬), 故右电机 direction_right=1.0;
-    # 左右 R86 电机镜像对称安装, 左电机 direction_left=-1.0。
+    # 配合 channel_3 can_id 绑定(left=2, right=1):
+    #   pitch=+ -> can1(+), can2(-) -> 纯前弯；roll=+ -> can1(+), can2(+) -> 纯左倾。
     direction_left: -1.0
     direction_right: 1.0
     param_path: null
@@ -343,7 +358,7 @@ transmission:                               # 传动层配置
     type: SimpleTransmission
     joint: left_hip_roll_joint
     actuator: left_hip_roll_actuator
-    direction: -1.0
+    direction: 1.0
 
   - name: left_hip_yaw_trans
     type: SimpleTransmission
@@ -377,7 +392,7 @@ transmission:                               # 传动层配置
     type: SimpleTransmission
     joint: right_hip_roll_joint
     actuator: right_hip_roll_actuator
-    direction: -1.0
+    direction: 1.0
 
   - name: right_hip_yaw_trans
     type: SimpleTransmission

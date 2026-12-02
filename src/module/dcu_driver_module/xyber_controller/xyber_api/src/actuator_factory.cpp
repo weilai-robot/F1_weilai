@@ -5,6 +5,9 @@
 
 #include "internal/actuator_factory.h"
 
+// cpp
+#include <cmath>
+
 // projects
 #include "internal/common_utils.h"
 #include "internal/encos_motor.h"
@@ -85,7 +88,8 @@ void ActuatorFactory::RegisterBuiltinActuators() {
       return new xyber_omni_picker::OmniPicker(i.name, can_id, ch);
     });
     // Both Encos models share the same CAN protocol / actuator class; the type
-    // only selects the per-model MIT ranges (common_type.h).
+    // selects the per-model default MIT ranges (common_type.h), with optional
+    // per-actuator kd_min / kd_max overrides (must match motor firmware PVT_KD).
     for (ActuatorType type : {ActuatorType::ENCOS_EC_A8116, ActuatorType::ENCOS_EC_A4315}) {
       Register(type, [](const ActuatorAttachInfo& i) -> Actuator* {
         uint8_t motor_id = 0;
@@ -97,9 +101,39 @@ void ActuatorFactory::RegisterBuiltinActuators() {
           LOG_ERROR("Actuator %s invalid motor_id 0, create failed.", i.name.c_str());
           return nullptr;
         }
-        WarnUnusedParams(i.params, {"motor_id", "can_id", "passage"}, i.name);
-        return new xyber_encos::EncosMotor(i.type, i.name, motor_id,
-                                           GetParam<uint8_t>(i.params, "passage", 0));
+        WarnUnusedParams(i.params, {"motor_id", "can_id", "passage", "kd_min", "kd_max"}, i.name);
+
+        auto* motor = new xyber_encos::EncosMotor(i.type, i.name, motor_id,
+                                                  GetParam<uint8_t>(i.params, "passage", 0));
+        MitParam mit = motor->GetMitParam();
+        bool kd_overridden = false;
+        if (i.params.find("kd_min") != i.params.end()) {
+          if (!GetRequiredParam(i.params, "kd_min", mit.kd_min)) {
+            delete motor;
+            return nullptr;
+          }
+          kd_overridden = true;
+        }
+        if (i.params.find("kd_max") != i.params.end()) {
+          if (!GetRequiredParam(i.params, "kd_max", mit.kd_max)) {
+            delete motor;
+            return nullptr;
+          }
+          kd_overridden = true;
+        }
+        if (kd_overridden) {
+          if (!std::isfinite(mit.kd_min) || !std::isfinite(mit.kd_max) || mit.kd_min < 0.0f ||
+              mit.kd_max <= mit.kd_min) {
+            LOG_ERROR("Actuator %s invalid kd range [%.3f, %.3f], create failed.", i.name.c_str(),
+                      mit.kd_min, mit.kd_max);
+            delete motor;
+            return nullptr;
+          }
+          motor->SetMitParam(mit);
+          LOG_INFO("Actuator %s MIT kd range configured to [%.2f, %.2f].", i.name.c_str(),
+                   mit.kd_min, mit.kd_max);
+        }
+        return motor;
       });
     }
     return true;
