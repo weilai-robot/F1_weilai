@@ -1,0 +1,301 @@
+# F1 吊架悬空方向测试专用控制配置（不影响正式 rl_x1.yaml）
+# 覆盖：未验证的 6 个下肢非矢状面关节 + 腰部并联机构 (pitch / roll) + 腰部 yaw
+# 安全设计：
+#   1. 所有测试项只能从 zero 进入，且随时可通过手柄 /zero_mode /keep_mode /idle_mode 退出；
+#   2. 左右腿逐个独立测试，小角度 + 低刚度 + 2s 平滑插值，防止反向时双腿互撞或顶死限位；
+#   3. 不包含任何 RL 行走模式，避免误触。
+
+control_frequecy: 1000
+use_sim_handles: False
+rt_priority: 80
+bind_cpu: 6
+
+sub_joy_vel_name: /cmd_vel_limiter
+sub_imu_data_name: /imu/data
+sub_joint_state_name: /joint_states
+pub_joint_cmd_name: /joint_cmd
+
+# ↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓ control_modes list ↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓
+robot_states:
+  idle:
+    trigger_topic: /idle_mode
+    pre_states: [keep, zero, stand,
+                 test_hip_roll_left, test_hip_roll_right,
+                 test_hip_yaw_left, test_hip_yaw_right,
+                 test_ankle_roll_left, test_ankle_roll_right,
+                 test_lumbar_pitch, test_lumbar_roll, test_lumbar_yaw]
+    controllers: [pd_idle]
+
+  keep:
+    trigger_topic: /keep_mode
+    pre_states: [idle, zero, stand,
+                 test_hip_roll_left, test_hip_roll_right,
+                 test_hip_yaw_left, test_hip_yaw_right,
+                 test_ankle_roll_left, test_ankle_roll_right,
+                 test_lumbar_pitch, test_lumbar_roll, test_lumbar_yaw]
+    controllers: [pd_keep]
+
+  zero:
+    trigger_topic: /zero_mode
+    pre_states: [idle, keep, stand,
+                 test_hip_roll_left, test_hip_roll_right,
+                 test_hip_yaw_left, test_hip_yaw_right,
+                 test_ankle_roll_left, test_ankle_roll_right,
+                 test_lumbar_pitch, test_lumbar_roll, test_lumbar_yaw]
+    controllers: [pd_zero]
+
+  stand:
+    trigger_topic: /stand_mode
+    pre_states: [zero]
+    controllers: [pd_zero, pd_stand]
+
+  # ---- 下肢未验证 6 关节单轴测试（均仅允许从 zero 进入） ----
+  test_hip_roll_left:
+    trigger_topic: /test/hip_roll_left
+    pre_states: [zero]
+    controllers: [pd_zero, pd_test_hip_roll_left]
+
+  test_hip_roll_right:
+    trigger_topic: /test/hip_roll_right
+    pre_states: [zero]
+    controllers: [pd_zero, pd_test_hip_roll_right]
+
+  test_hip_yaw_left:
+    trigger_topic: /test/hip_yaw_left
+    pre_states: [zero]
+    controllers: [pd_zero, pd_test_hip_yaw_left]
+
+  test_hip_yaw_right:
+    trigger_topic: /test/hip_yaw_right
+    pre_states: [zero]
+    controllers: [pd_zero, pd_test_hip_yaw_right]
+
+  test_ankle_roll_left:
+    trigger_topic: /test/ankle_roll_left
+    pre_states: [zero]
+    controllers: [pd_zero, pd_test_ankle_roll_left]
+
+  test_ankle_roll_right:
+    trigger_topic: /test/ankle_roll_right
+    pre_states: [zero]
+    controllers: [pd_zero, pd_test_ankle_roll_right]
+
+  # ---- 腰部并联机构 (pitch / roll) + 腰部 yaw 测试 ----
+  test_lumbar_pitch:
+    trigger_topic: /test/lumbar_pitch
+    pre_states: [zero]
+    controllers: [pd_zero, pd_test_lumbar_pitch]
+
+  test_lumbar_roll:
+    trigger_topic: /test/lumbar_roll
+    pre_states: [zero]
+    controllers: [pd_zero, pd_test_lumbar_roll]
+
+  test_lumbar_yaw:
+    trigger_topic: /test/lumbar_yaw
+    pre_states: [zero]
+    controllers: [pd_zero, pd_test_lumbar_yaw]
+# ↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑
+
+joint_list:
+  - lumbar_yaw_joint
+  - lumbar_roll_joint
+  - lumbar_pitch_joint
+  - left_shoulder_pitch_joint
+  - left_shoulder_roll_joint
+  - left_shoulder_yaw_joint
+  - left_elbow_pitch_joint
+  - left_elbow_yaw_joint
+  - left_wrist_pitch_joint
+  - left_wrist_roll_joint
+  - right_shoulder_pitch_joint
+  - right_shoulder_roll_joint
+  - right_shoulder_yaw_joint
+  - right_elbow_pitch_joint
+  - right_elbow_yaw_joint
+  - right_wrist_pitch_joint
+  - right_wrist_roll_joint
+  - left_hip_pitch_joint
+  - left_hip_roll_joint
+  - left_hip_yaw_joint
+  - left_knee_pitch_joint
+  - left_ankle_pitch_joint
+  - left_ankle_roll_joint
+  - right_hip_pitch_joint
+  - right_hip_roll_joint
+  - right_hip_yaw_joint
+  - right_knee_pitch_joint
+  - right_ankle_pitch_joint
+  - right_ankle_roll_joint
+
+joint_offset:
+  lumbar_yaw_joint: 0.0
+  lumbar_roll_joint: 0.0
+  lumbar_pitch_joint: 0.0
+  left_shoulder_pitch_joint: 0.0
+  left_shoulder_roll_joint: 0.0
+  left_shoulder_yaw_joint: 0.0
+  left_elbow_pitch_joint: 0.0
+  left_elbow_yaw_joint: 0.0
+  left_wrist_pitch_joint: 0.0
+  left_wrist_roll_joint: 0.0
+  right_shoulder_pitch_joint: 0.0
+  right_shoulder_roll_joint: 0.0
+  right_shoulder_yaw_joint: 0.0
+  right_elbow_pitch_joint: 0.0
+  right_elbow_yaw_joint: 0.0
+  right_wrist_pitch_joint: 0.0
+  right_wrist_roll_joint: 0.0
+  left_hip_pitch_joint: 0.0
+  left_hip_roll_joint: 0.0
+  left_hip_yaw_joint: 0.0
+  left_knee_pitch_joint: 0.0
+  left_ankle_pitch_joint: 0.0
+  left_ankle_roll_joint: 0.0
+  right_hip_pitch_joint: 0.0
+  right_hip_roll_joint: 0.0
+  right_hip_yaw_joint: 0.0
+  right_knee_pitch_joint: 0.0
+  right_ankle_pitch_joint: 0.0
+  right_ankle_roll_joint: 0.0
+
+controllers:
+  pd_idle:
+    joint_list: [lumbar_yaw_joint, lumbar_roll_joint, lumbar_pitch_joint,
+                left_shoulder_pitch_joint, left_shoulder_roll_joint, left_shoulder_yaw_joint, left_elbow_pitch_joint, left_elbow_yaw_joint, left_wrist_pitch_joint, left_wrist_roll_joint,
+                right_shoulder_pitch_joint, right_shoulder_roll_joint, right_shoulder_yaw_joint, right_elbow_pitch_joint, right_elbow_yaw_joint, right_wrist_pitch_joint, right_wrist_roll_joint,
+                left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_pitch_joint, left_ankle_pitch_joint, left_ankle_roll_joint,
+                right_hip_pitch_joint, right_hip_roll_joint, right_hip_yaw_joint, right_knee_pitch_joint, right_ankle_pitch_joint, right_ankle_roll_joint]
+    init_state: [0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    stiffness:  [0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    damping:    [0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+  pd_keep:
+    joint_list: [lumbar_yaw_joint, lumbar_roll_joint, lumbar_pitch_joint,
+                left_shoulder_pitch_joint, left_shoulder_roll_joint, left_shoulder_yaw_joint, left_elbow_pitch_joint, left_elbow_yaw_joint, left_wrist_pitch_joint, left_wrist_roll_joint,
+                right_shoulder_pitch_joint, right_shoulder_roll_joint, right_shoulder_yaw_joint, right_elbow_pitch_joint, right_elbow_yaw_joint, right_wrist_pitch_joint, right_wrist_roll_joint,
+                left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_pitch_joint, left_ankle_pitch_joint, left_ankle_roll_joint,
+                right_hip_pitch_joint, right_hip_roll_joint, right_hip_yaw_joint, right_knee_pitch_joint, right_ankle_pitch_joint, right_ankle_roll_joint]
+    init_state: [0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    stiffness:  [200.0, 200.0, 200.0,
+                 80.0,  80.0,  80.0,  80.0,  80.0,  80.0,  80.0,
+                 80.0,  80.0,  80.0,  80.0,  80.0,  80.0,  80.0,
+                 200.0, 200.0, 200.0, 200.0, 150.0, 150.0,
+                 200.0, 200.0, 200.0, 200.0, 150.0, 150.0]
+    damping:    [5.0,   5.0,   5.0,
+                 1.5,   1.5,   1.5,   1.5,   1.5,   1.5,   1.5,
+                 1.5,   1.5,   1.5,   1.5,   1.5,   1.5,   1.5,
+                 5.0,   5.0,   5.0,   5.0,   3.0,   3.0,
+                 5.0,   5.0,   5.0,   5.0,   3.0,   3.0]
+    is_keep_controller: True
+
+  pd_zero:
+    joint_list: [lumbar_yaw_joint, lumbar_roll_joint, lumbar_pitch_joint,
+                left_shoulder_pitch_joint, left_shoulder_roll_joint, left_shoulder_yaw_joint, left_elbow_pitch_joint, left_elbow_yaw_joint, left_wrist_pitch_joint, left_wrist_roll_joint,
+                right_shoulder_pitch_joint, right_shoulder_roll_joint, right_shoulder_yaw_joint, right_elbow_pitch_joint, right_elbow_yaw_joint, right_wrist_pitch_joint, right_wrist_roll_joint,
+                left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_pitch_joint, left_ankle_pitch_joint, left_ankle_roll_joint,
+                right_hip_pitch_joint, right_hip_roll_joint, right_hip_yaw_joint, right_knee_pitch_joint, right_ankle_pitch_joint, right_ankle_roll_joint]
+    init_state: [0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    stiffness:  [200.0, 200.0, 200.0,
+                 80.0,  80.0,  80.0,  80.0,  80.0,  80.0,  80.0,
+                 80.0,  80.0,  80.0,  80.0,  80.0,  80.0,  80.0,
+                 200.0, 200.0, 200.0, 200.0, 150.0, 150.0,
+                 200.0, 200.0, 200.0, 200.0, 150.0, 150.0]
+    damping:    [5.0,   5.0,   5.0,
+                 1.5,   1.5,   1.5,   1.5,   1.5,   1.5,   1.5,
+                 1.5,   1.5,   1.5,   1.5,   1.5,   1.5,   1.5,
+                 5.0,   5.0,   5.0,   5.0,   3.0,   3.0,
+                 5.0,   5.0,   5.0,   5.0,   3.0,   3.0]
+
+  pd_stand:
+    joint_list: [left_shoulder_pitch_joint, left_shoulder_roll_joint, left_elbow_pitch_joint,
+                right_shoulder_pitch_joint, right_shoulder_roll_joint, right_elbow_pitch_joint,
+                left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_pitch_joint, left_ankle_pitch_joint,
+                right_hip_pitch_joint, right_hip_roll_joint, right_hip_yaw_joint, right_knee_pitch_joint, right_ankle_pitch_joint]
+    init_state: [0.15,  -0.1,  0.3,
+                 0.15,  -0.1,  0.3,
+                 -0.28,  0.0,   0.0,  0.45,  -0.17,
+                 -0.28,  0.0,   0.0,  0.45,  -0.17]
+    stiffness:  [80.0,  80.0,  80.0,
+                 80.0,  80.0,  80.0,
+                 300.0, 300.0, 300.0, 300.0, 300.0,
+                 300.0, 300.0, 300.0, 300.0, 300.0]
+    damping:    [1.5,   1.5,   1.5,
+                 1.5,   1.5,   1.5,
+                 5.0,   5.0,   5.0,   5.0,   5.0,
+                 5.0,   5.0,   5.0,   5.0,   5.0]
+
+  # ---- 单轴方向测试控制器（全部低刚度、小角度、2s 平滑插值） ----
+  pd_test_hip_roll_left:
+    joint_list: [left_hip_roll_joint]
+    init_state: [0.15]   # +8.6 deg: URDF(+X) -> 左腿向左(外展)
+    stiffness:  [80.0]
+    damping:    [4.0]
+
+  pd_test_hip_roll_right:
+    joint_list: [right_hip_roll_joint]
+    init_state: [-0.15]  # -8.6 deg: URDF(+X) -> 右腿向右(外展，避免内收撞腿)
+    stiffness:  [80.0]
+    damping:    [4.0]
+
+  pd_test_hip_yaw_left:
+    joint_list: [left_hip_yaw_joint]
+    init_state: [0.15]   # +8.6 deg: URDF(+Z) -> 左脚尖向左(外八，俯视逆时针)
+    stiffness:  [80.0]
+    damping:    [4.0]
+
+  pd_test_hip_yaw_right:
+    joint_list: [right_hip_yaw_joint]
+    init_state: [-0.15]  # -8.6 deg: URDF(+Z) -> 右脚尖向右(外八，俯视顺时针)
+    stiffness:  [80.0]
+    damping:    [4.0]
+
+  pd_test_ankle_roll_left:
+    joint_list: [left_ankle_pitch_joint, left_ankle_roll_joint]
+    init_state: [0.0, 0.10]  # +5.7 deg: URDF(+X) -> 后视左脚掌左高右低(外翻)
+    stiffness:  [60.0, 60.0]
+    damping:    [2.0, 2.0]
+
+  pd_test_ankle_roll_right:
+    joint_list: [right_ankle_pitch_joint, right_ankle_roll_joint]
+    init_state: [0.0, 0.10]  # +5.7 deg: URDF(+X) -> 后视右脚掌左高右低(内翻)
+    stiffness:  [60.0, 60.0]
+    damping:    [2.0, 2.0]
+
+  pd_test_lumbar_pitch:
+    joint_list: [lumbar_pitch_joint, lumbar_roll_joint]
+    init_state: [0.15, 0.0]  # +8.6 deg: URDF(+Y) -> 躯干纯向前弯腰，无左右歪斜
+    stiffness:  [100.0, 100.0]
+    damping:    [5.0, 5.0]
+
+  pd_test_lumbar_roll:
+    joint_list: [lumbar_pitch_joint, lumbar_roll_joint]
+    init_state: [0.0, 0.15]  # +8.6 deg: URDF(-X) -> 躯干纯向左倾，无前后弯
+    stiffness:  [100.0, 100.0]
+    damping:    [5.0, 5.0]
+
+  pd_test_lumbar_yaw:
+    joint_list: [lumbar_yaw_joint]
+    init_state: [0.15]       # +8.6 deg: URDF(+Z) -> 上身向左转(俯视逆时针)
+    stiffness:  [100.0]
+    damping:    [5.0]
