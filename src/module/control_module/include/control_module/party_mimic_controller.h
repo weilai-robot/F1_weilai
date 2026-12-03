@@ -43,6 +43,16 @@ class PartyMimicController : public ControllerBase {
     double max_tilt_rad = 0.85;  // >0 enables safety tilt cutoff
   } imu_conf_;
 
+  struct LumbarSafetyConf {
+    bool enabled = false;
+    double pitch_min = -0.232;
+    double pitch_max = 0.789;
+    double roll_min = -0.323;
+    double roll_max = 0.297;
+    int consecutive_limit = 10;
+    bool check_at_policy_rate = false;  // false: 1000Hz tick; true: 50Hz policy tick
+  } lumbar_safety_conf_;
+
   struct OnnxConf {
     std::string policy_file;
     std::string motion_file;
@@ -121,10 +131,12 @@ class PartyMimicController : public ControllerBase {
   // Safety & lifecycle
   enum class FaultMode {
     kNone = 0,
-    kInvalidImuAtStart,  // Hold previous command without starting policy
-    kTiltCutoff,         // Passive damped stop
+    kInvalidImuAtStart,      // Hold previous command without starting policy
+    kTiltCutoff,             // Passive damped stop
+    kLumbarLimitZeroTorque,  // Zero torque (kp=0, kd=0, effort=0) on all joints
   };
   FaultMode fault_mode_ = FaultMode::kNone;
+  int lumbar_limit_hit_count_ = 0;
   bool logged_clip_start_ = false;
   bool logged_clip_finish_ = false;
 

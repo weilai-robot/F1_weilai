@@ -154,6 +154,33 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
         "joint_list");
   }
 
+  // Lumbar measured hard-stop protection (consecutive ticks at limit -> zero torque)
+  if (cfg_node["lumbar_safety_conf"]) {
+    const auto& lsc = cfg_node["lumbar_safety_conf"];
+    if (lsc["enabled"]) lumbar_safety_conf_.enabled = lsc["enabled"].as<bool>();
+    if (lsc["pitch_min"]) lumbar_safety_conf_.pitch_min = lsc["pitch_min"].as<double>();
+    if (lsc["pitch_max"]) lumbar_safety_conf_.pitch_max = lsc["pitch_max"].as<double>();
+    if (lsc["roll_min"]) lumbar_safety_conf_.roll_min = lsc["roll_min"].as<double>();
+    if (lsc["roll_max"]) lumbar_safety_conf_.roll_max = lsc["roll_max"].as<double>();
+    if (lsc["consecutive_limit"]) {
+      lumbar_safety_conf_.consecutive_limit = std::max(1, lsc["consecutive_limit"].as<int>());
+    }
+    if (lsc["check_at_policy_rate"]) {
+      lumbar_safety_conf_.check_at_policy_rate = lsc["check_at_policy_rate"].as<bool>();
+    }
+    if (lumbar_safety_conf_.enabled) {
+      if (lumbar_pitch_idx_ < 0 || lumbar_roll_idx_ < 0) {
+        throw std::runtime_error(
+            "PartyMimicController: lumbar_safety_conf requires lumbar_pitch_joint and "
+            "lumbar_roll_joint in joint_list");
+      }
+      if (lumbar_safety_conf_.pitch_min >= lumbar_safety_conf_.pitch_max ||
+          lumbar_safety_conf_.roll_min >= lumbar_safety_conf_.roll_max) {
+        throw std::runtime_error("PartyMimicController: invalid lumbar_safety_conf min/max range");
+      }
+    }
+  }
+
   // ONNX & motion paths
   const auto& oc = cfg_node["onnx_conf"];
   onnx_conf_.policy_file = oc["policy_file"].as<std::string>();
@@ -195,11 +222,14 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
   AIMRT_INFO(
       "[PartyMimic] Initialized: policy='{}', motion='{}' ({} frames @ {:.1f} Hz), "
       "J={}, H={}, K={}, decimation={}, imu_frame={}, align_yaw={}, lead_in={}f, return_stand={}f, "
-      "lpf={}",
+      "lpf={}, lumbar_limit_guard={} (pitch=[{:.3f},{:.3f}], roll=[{:.3f},{:.3f}], N={})",
       onnx_conf_.policy_file, onnx_conf_.motion_file, raw_clip_.num_frames, raw_clip_.fps,
       num_joints_, history_steps_, goal_frames_, step_conf_.decimation,
       imu_conf_.use_torso_imu ? "torso->pelvis" : "pelvis", align_cfg_.align_yaw,
-      align_cfg_.lead_in_frames, align_cfg_.return_to_stand_frames, lpf_conf_.enabled);
+      align_cfg_.lead_in_frames, align_cfg_.return_to_stand_frames, lpf_conf_.enabled,
+      lumbar_safety_conf_.enabled, lumbar_safety_conf_.pitch_min, lumbar_safety_conf_.pitch_max,
+      lumbar_safety_conf_.roll_min, lumbar_safety_conf_.roll_max,
+      lumbar_safety_conf_.consecutive_limit);
 }
 
 void PartyMimicController::LoadModel() {
@@ -303,6 +333,7 @@ void PartyMimicController::RestartController() {
   is_first_frame_.store(true);
   loop_count_ = 0;
   fault_mode_ = FaultMode::kNone;
+  lumbar_limit_hit_count_ = 0;
   logged_clip_start_ = false;
   logged_clip_finish_ = false;
   has_handover_ = false;
@@ -437,6 +468,32 @@ void PartyMimicController::Update() {
     return;
   }
 
+  // Runtime lumbar hard-stop guard: consecutive ticks at measured pitch/roll limit -> zero torque
+  if (lumbar_safety_conf_.enabled &&
+      (!lumbar_safety_conf_.check_at_policy_rate || (loop_count_ % step_conf_.decimation == 0))) {
+    const double q_pitch = propri_.joint_pos[static_cast<size_t>(lumbar_pitch_idx_)];
+    const double q_roll = propri_.joint_pos[static_cast<size_t>(lumbar_roll_idx_)];
+    const bool at_limit =
+        (q_pitch <= lumbar_safety_conf_.pitch_min) || (q_pitch >= lumbar_safety_conf_.pitch_max) ||
+        (q_roll <= lumbar_safety_conf_.roll_min) || (q_roll >= lumbar_safety_conf_.roll_max);
+    if (at_limit) {
+      ++lumbar_limit_hit_count_;
+      if (lumbar_limit_hit_count_ >= lumbar_safety_conf_.consecutive_limit) {
+        fault_mode_ = FaultMode::kLumbarLimitZeroTorque;
+        AIMRT_ERROR(
+            "[PartyMimic] Lumbar limit reached {} consecutive ticks! pitch={:.4f} [{:.3f},{:.3f}], "
+            "roll={:.4f} [{:.3f},{:.3f}] at frame {}/{} -> ZERO TORQUE on all {} joints.",
+            lumbar_limit_hit_count_, q_pitch, lumbar_safety_conf_.pitch_min,
+            lumbar_safety_conf_.pitch_max, q_roll, lumbar_safety_conf_.roll_min,
+            lumbar_safety_conf_.roll_max, runtime_.frame_index(), runtime_.total_frames(),
+            num_joints_);
+        return;
+      }
+    } else {
+      lumbar_limit_hit_count_ = 0;
+    }
+  }
+
   // Runtime tilt safety check
   if (imu_ok && imu_conf_.max_tilt_rad > 0.0) {
     const double tilt = party_mimic::TiltAngleFromQuat(propri_.base_quat_wxyz);
@@ -553,6 +610,12 @@ my_ros2_proto::msg::JointCommand PartyMimicController::GetJointCmdData() {
         joint_cmd.damping[ui] = joint_conf_.damping(i);
       }
     }
+    return joint_cmd;
+  }
+
+  // Fault fallback 3: lumbar consecutive limit reached -> zero torque on all joints
+  if (fault_mode_ == FaultMode::kLumbarLimitZeroTorque) {
+    // All position/velocity/effort/stiffness/damping remain 0.0 (safe for parallel IK too)
     return joint_cmd;
   }
 

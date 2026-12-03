@@ -33,8 +33,10 @@
 4. **真机上身 IMU → 骨盆系运动学补偿（`imu_conf.imu_frame: torso`）**
    - 真机 `dcu_x1.yaml` 使用 `body` DCU（上身躯干 `lumbar_pitch_link`），而 PartyMimic 训练 IMU 位于骨盆 `base_link`。舞蹈中腰部大角度运动（`lumbar_yaw` 至 `0.99 rad`、`lumbar_pitch` 至 `0.44 rad`），若不补偿 MuJoCo 第 58 帧即跌倒。
    - `CompensateTorsoImuToPelvis()` 按 F1 腰部链 `R_bt = R_z(q_yaw) * R_x(-q_roll) * R_y(+q_pitch)` 实时反算骨盆姿态与角速度（与骨盆原生 IMU 跟踪精度一致：`0.0312 rad`）。仿真配置 `rl_x1_sim.yaml` 设为 `imu_frame: pelvis`；若真机后续换装骨盆独立 IMU，仅需改 YAML 为 `pelvis`。
-5. **腰部并联 IK 限位与收尾安全**
-   - 策略原始输出偶发超出腰部机械限位（实测 `lumbar_pitch` 达 `0.57 rad`），可能触发 `LumbarParallelTransmission` IK 越界停机；`pm_dance` 配置 `joint_pos_min/max` 将腰部 pitch/roll 严格钳位在 URDF 可达域 `[-0.15, 0.45] / [-0.25, 0.25]`（其余关节留 `±0.5 rad` PD 裕度）。
+5. **腰部并联实测限位、IK 安全钳位与连续 10 次触限零力矩保护**
+   - 实机吊架测得腰部真实物理硬限位：`lumbar_pitch ∈ [-0.2519, +0.8087] rad`、`lumbar_roll ∈ [-0.3430, +0.3173] rad`（均宽于 URDF 标称与舞蹈需求）。
+   - 指令侧 `joint_pos_min/max` 将腰部钳位在实测留 `0.02 rad` 余量的 `[-0.232, +0.789] / [-0.323, +0.297]`（四角最大 IK `|arg| = 0.987 < 1.0`，永不触发 `LumbarParallelTransmission` IK 越界保护停机，且完整保留舞蹈前弯时的重力补偿 PD 提前量）。
+   - 反馈侧 `lumbar_safety_conf` 监测实测 `lumbar_pitch` / `lumbar_roll`：一旦连续 `10` 次到达 `[-0.232, +0.789]` / `[-0.323, +0.297]`（默认 1000 Hz = 10 ms，可通过 `check_at_policy_rate: True` 切换 50 Hz = 200 ms），即打印 `AIMRT_ERROR` 并锁存全机 29 关节清零下力矩（`kp=0, kd=0, effort=0`）；切回 `idle` / `keep` / `stand` 后自动解除。
    - 尾部默认 `return_to_stand_seconds: 2.0` + `tail_hold_frames: 12`（`>= K+2`，规避部署图末 11 帧速度语义差异），舞蹈结束后平滑回直立站姿并闭环保持，便于切回 `/stand_mode`。
    - 运行期内置 IMU 有效性门禁（未收到有效四元数拒绝启动并保持原命令）与倾角保护（`max_tilt_rad: 0.85` ≈ 48.7°，触发后切被动阻尼）。
 
