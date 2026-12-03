@@ -1,5 +1,6 @@
 #include "control_module/control_module.h"
 
+#include <algorithm>
 #include <pthread.h>
 
 #include "aimrt_module_ros2_interface/channel/ros2_channel.h"
@@ -199,6 +200,11 @@ bool ControlModule::MainLoop() {
             for (const auto& name : names) {
               controller_map_[name]->SetTransitionStartCommand(prev_cmd, freq_);
             }
+            for (auto& [cname, ctrl] : controller_map_) {
+              const bool active =
+                  std::find(names.begin(), names.end(), cname) != names.end();
+              ctrl->SetLoggingActive(active);
+            }
             AIMRT_INFO("Trigger event: [{}] -> {}", ev, now_state);
           }
         }
@@ -224,7 +230,13 @@ bool ControlModule::MainLoop() {
     AIMRT_INFO("Exit MainLoop.");
   } catch (const std::exception& e) {
     AIMRT_ERROR("Exit MainLoop with exception, {}", e.what());
+    for (auto& entry : controller_map_) {
+      entry.second->StopLoggingWorker();
+    }
     return false;
+  }
+  for (auto& entry : controller_map_) {
+    entry.second->StopLoggingWorker();
   }
   return true;
 }

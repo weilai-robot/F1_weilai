@@ -2,14 +2,18 @@
 
 #include <onnxruntime/onnxruntime_cxx_api.h>
 
+#include <array>
 #include <atomic>
+#include <cstdint>
 #include <memory>
 #include <set>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
 #include "control_module/controller_base.h"
+#include "control_module/data_file_logger.h"
 #include "control_module/party_mimic_motion.h"
 
 namespace xyber_x1_infer::rl_control_module {
@@ -17,20 +21,69 @@ namespace xyber_x1_infer::rl_control_module {
 class PartyMimicController : public ControllerBase {
  public:
   explicit PartyMimicController(bool use_sim_handles);
-  ~PartyMimicController() override = default;
+  ~PartyMimicController() override;
 
   void Init(const YAML::Node& cfg_node) override;
   void RestartController() override;
   void SetTransitionStartCommand(const my_ros2_proto::msg::JointCommand& prev_cmd,
                                  int32_t control_freq) override;
+  void SetLoggingActive(bool active) override;
+  void StopLoggingWorker() override;
 
   void Update() override;
   my_ros2_proto::msg::JointCommand GetJointCmdData() override;
 
  private:
+  static constexpr size_t kMaxDiagJoints = 32;
+  static constexpr size_t kDiagRingCapacity = 256;  // ~5.1 s @ 50 Hz, zero-alloc on RT thread
+
+  struct DiagFrame {
+    uint64_t session_id = 0;
+    int64_t timestamp_ns = 0;
+    int64_t loop_count = 0;
+    int32_t frame_idx = 0;
+    int32_t clip_start_frame = 0;
+    int32_t clip_end_frame = 0;
+    int32_t in_lead_in = 0;
+    int32_t fault_mode = 0;
+    int32_t lumbar_limit_hits = 0;
+    double delta_yaw_deg = 0.0;
+
+    party_mimic::Vec4d raw_imu_q{1.0, 0.0, 0.0, 0.0};
+    party_mimic::Vec3d raw_imu_w{0.0, 0.0, 0.0};
+    party_mimic::Vec3d raw_imu_a{0.0, 0.0, 0.0};
+    party_mimic::Vec4d pelvis_q{1.0, 0.0, 0.0, 0.0};
+    party_mimic::Vec3d pelvis_w{0.0, 0.0, 0.0};
+    party_mimic::Vec4d motion_q{1.0, 0.0, 0.0, 0.0};
+    party_mimic::Vec3d g_b{0.0, 0.0, -1.0};
+    party_mimic::Vec4d ref_q{1.0, 0.0, 0.0, 0.0};
+
+    int32_t num_joints = 0;
+    std::array<double, kMaxDiagJoints> q{};
+    std::array<double, kMaxDiagJoints> qd{};
+    std::array<double, kMaxDiagJoints> ref_q_j{};
+    std::array<double, kMaxDiagJoints> act{};
+    std::array<double, kMaxDiagJoints> pos_des{};
+    std::array<double, kMaxDiagJoints> pub_pos{};
+    std::array<double, kMaxDiagJoints> pub_eff{};
+    std::array<double, kMaxDiagJoints> pub_kp{};
+    std::array<double, kMaxDiagJoints> pub_kd{};
+  };
+
   void LoadModel();
   bool UpdateStateEstimation();
   void ComputeActions();
+
+  void StartLoggingWorker();
+  void LoggingWorkerLoop();
+  void DrainDiagBuffer();
+  void CapturePreCmdDiagFrame();
+  void EnqueuePendingDiagFrame(const my_ros2_proto::msg::JointCommand& joint_cmd,
+                               const std::array<double, kMaxDiagJoints>& pos_des_arr);
+  void OpenDiagSessionFile(uint64_t session_id, int64_t first_ts_ns);
+  void CloseDiagSessionFile(const char* reason, bool keep_session_capped = false);
+  std::string BuildDiagHeader() const;
+  std::string FormatDiagRow(const DiagFrame& f) const;
 
   struct StepConf {
     int decimation = 20;
@@ -39,6 +92,10 @@ class PartyMimicController : public ControllerBase {
 
   struct ImuConf {
     bool use_torso_imu = false;  // true: body DCU IMU -> lumbar FK to pelvis; false: pelvis IMU
+    bool compensate_gyro = true; // subtract lumbar relative angular velocity from torso gyro
+    party_mimic::Vec3d mount_rpy_deg{0.0, 0.0, 0.0};  // optional static mounting bias correction
+    party_mimic::Vec4d q_mount_corr{1.0, 0.0, 0.0, 0.0};
+    bool has_mount_corr = false;
     party_mimic::Vec3d gyro_bias{0.0, 0.0, 0.0};
     double max_tilt_rad = 0.85;  // >0 enables safety tilt cutoff
   } imu_conf_;
@@ -52,6 +109,13 @@ class PartyMimicController : public ControllerBase {
     int consecutive_limit = 10;
     bool check_at_policy_rate = false;  // false: 1000Hz tick; true: 50Hz policy tick
   } lumbar_safety_conf_;
+
+  struct DiagConf {
+    bool enabled = false;
+    std::string output_dir = "./log";
+    std::string file_prefix = "pm_diag";
+    double max_duration_s = 30.0;  // <= 0 means unlimited
+  } diag_conf_;
 
   struct OnnxConf {
     std::string policy_file;
@@ -114,6 +178,9 @@ class PartyMimicController : public ControllerBase {
   struct ProprioState {
     party_mimic::VecXd joint_pos;
     party_mimic::VecXd joint_vel;
+    party_mimic::Vec4d raw_imu_quat{1.0, 0.0, 0.0, 0.0};
+    party_mimic::Vec3d raw_imu_gyro{0.0, 0.0, 0.0};
+    party_mimic::Vec3d raw_imu_accel{0.0, 0.0, 0.0};
     party_mimic::Vec3d base_ang_vel{0.0, 0.0, 0.0};
     party_mimic::Vec4d base_quat_wxyz{1.0, 0.0, 0.0, 0.0};
     bool imu_valid = false;
@@ -143,6 +210,26 @@ class PartyMimicController : public ControllerBase {
   int64_t loop_count_ = 0;
   std::vector<digital_lp_filter<double>> low_pass_filters_;
   std::atomic_bool is_first_frame_{true};
+
+  // Non-blocking background diagnostic CSV writer (SPSC ring buffer)
+  std::array<DiagFrame, kDiagRingCapacity> diag_ring_{};
+  std::atomic<size_t> diag_write_idx_{0};
+  std::atomic<size_t> diag_read_idx_{0};
+  std::atomic<uint64_t> diag_dropped_count_{0};
+  std::atomic<uint64_t> diag_active_session_{0};
+  uint64_t diag_next_session_{0};
+  bool diag_pending_frame_{false};
+  DiagFrame diag_staging_frame_{};
+
+  std::atomic_bool diag_worker_started_{false};
+  std::atomic_bool diag_worker_running_{false};
+  std::thread diag_worker_thread_;
+  DataFileLogger diag_logger_;
+  uint64_t diag_file_session_{0};
+  int64_t diag_file_start_ts_ns_{0};
+  uint64_t diag_file_rows_{0};
+  bool diag_file_capped_{false};
+  std::string diag_current_path_;
 };
 
 }  // namespace xyber_x1_infer::rl_control_module

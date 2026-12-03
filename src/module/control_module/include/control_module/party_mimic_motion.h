@@ -21,16 +21,21 @@ double YawFromQuat(const Vec4d& q_wxyz);
 Vec4d YawQuat(double yaw_rad);
 Vec4d QuatSlerp(const Vec4d& q0_wxyz, const Vec4d& q1_wxyz, double t);
 double TiltAngleFromQuat(const Vec4d& q_wxyz);
+Vec3d QuatToRpyDeg(const Vec4d& q_wxyz);
+Vec4d RpyDegToQuat(const Vec3d& rpy_deg);
+Vec3d RelativeQuatRpyDeg(const Vec4d& q_robot_wxyz, const Vec4d& q_ref_wxyz);
+Vec3d ProjectedGravityFromQuat(const Vec4d& q_wxyz);
 
 // Convert an IMU mounted on the upper torso (body DCU / lumbar_pitch_link, aligned with base_link
 // at zero lumbar angles) into the pelvis (base_link) frame expected by PartyMimic:
 //   R_base_to_torso = R_z(q_yaw) * R_x(-q_roll) * R_y(+q_pitch)
 //   R_w_base        = R_w_torso * R_base_to_torso^T
-//   w_base_in_base  = R_base_to_torso * w_torso_in_torso - w_rel_in_base
+//   w_base_in_base  = R_base_to_torso * w_torso_in_torso - w_rel_in_base (when compensate_gyro=true)
 void CompensateTorsoImuToPelvis(const Vec4d& q_w_torso_wxyz, const Vec3d& w_torso_in_torso,
                                 double q_lumbar_yaw, double q_lumbar_roll, double q_lumbar_pitch,
                                 double dq_lumbar_yaw, double dq_lumbar_roll, double dq_lumbar_pitch,
-                                Vec4d& q_w_pelvis_wxyz, Vec3d& w_pelvis_in_pelvis);
+                                Vec4d& q_w_pelvis_wxyz, Vec3d& w_pelvis_in_pelvis,
+                                bool compensate_gyro = true);
 
 // ---- Reference motion clip (50 Hz PartyMimic .npz) ----
 struct MotionClip {
@@ -104,6 +109,13 @@ class PartyMimicRuntime {
   bool in_lead_in() const { return frame_idx_ < clip_start_frame_; }
   bool clip_finished() const { return frame_idx_ >= clip_end_frame_; }
   const Vec4d& yaw_align_quat() const { return q_yaw_align_; }
+  double delta_yaw_rad() const { return delta_yaw_rad_; }
+  const VecXd& current_ref_joint_pos() const {
+    return eff_jq_[static_cast<size_t>(frame_idx_)];
+  }
+  const Vec4d& current_ref_root_quat() const {
+    return eff_rq_[static_cast<size_t>(frame_idx_)];
+  }
   Vec4d AlignQuatToMotionFrame(const Vec4d& q_imu_pelvis_wxyz) const;
 
  private:
@@ -124,6 +136,7 @@ class PartyMimicRuntime {
   int total_frames_ = 0;
 
   Vec4d q_yaw_align_{1.0, 0.0, 0.0, 0.0};
+  double delta_yaw_rad_ = 0.0;
   VecXd a_prev_;
   int frame_idx_ = 0;
 

@@ -369,8 +369,15 @@ controllers:
       return_to_stand_seconds: 2.0
     imu_conf:
       imu_frame: pelvis
+      compensate_gyro: True
+      mount_rpy_deg: [0.0, 0.0, 0.0]
       gyro_bias: [0.0, 0.0, 0.0]
       max_tilt_rad: 0.85
+    diag_conf:
+      enabled: True
+      output_dir: ./log
+      file_prefix: pm_diag
+      max_duration_s: 30.0
     onnx_conf:
       policy_file: cfg/control_module/policy/party_mimic/f1_dance_v6b_s0_last_deploy.onnx
       motion_file: cfg/control_module/policy/party_mimic/reference/dance1_subject3_255_706.npz

@@ -67,9 +67,13 @@ bash build.sh
    - 约 2 s 平滑引入 → 15 s 舞蹈 → 2 s 平滑回站姿保持
    - 任意时刻可按 `A` 切回 `/stand_mode`、`Back` 切 `/keep_mode`、`Start` 急停 `/idle_mode`
 
-### 3.3 吊架首测核对项
+### 3.3 吊架首测核对项与自动诊断 CSV（`pm_diag`）
 - 核对日志首行 `[PartyMimic] Aligned frame 0: delta_yaw=... deg, max|q_ref0-q_cur|=... rad` 正常打印、无 IMU 报错。
-- 若吊架上发现 `body` DCU IMU 实际安装轴向与 `lumbar_pitch_link` 存在偏置，或在静止弯腰测试中发现骨盆反算姿态有偏差，请优先核实 `body` DCU 固件侧 IMU 坐标系定义后再落地实测。
+- 每次切入 `party_mimic_dance` 会自动在后台线程记录 50 Hz 诊断 CSV（默认路径 `build/log/pm_diag_YYYYMMDD_HHMMSS_s<N>.csv`，单次最长 `30 s`，切回 `stand`/`idle`/`keep` 自动刷盘关闭；RT 控制线程仅写无锁 SPSC 环形缓冲，零堆分配/零磁盘 I/O）。
+- CSV 包含：原始上身 IMU 姿态/RPY/角速度/加速度（`raw_imu_*`）、腰部反算后的骨盆姿态/RPY/角速度（`pelvis_*`）、航向对齐后的 motion 系姿态与重力投影（`motion_q*`, `g_b*`）、参考根姿态与相对姿态误差（`ref_*`, `rel_*`），以及全部 29 关节的 `q`, `qd`, `ref_q`, `act`, `pos_des`, `pub_pos`, `pub_eff`, `pub_kp`, `pub_kd`。
+- 若需对 IMU 假设做免重编 A/B 排查，可在 `rl_x1.yaml` 的 `pm_dance.imu_conf` 中直接调节：
+  - `mount_rpy_deg: [roll, pitch, yaw]`：补偿上身 IMU 静态安装零偏（如站立直立时测得 `raw_imu_pitch_deg ≈ -4.5°` 则填 `[0.0, -4.5, 0.0]`）；
+  - `compensate_gyro: False/True`：开关腰部相对角速度扣减。
 
 ## 4. 本地验证记录（2026-12-02）
 

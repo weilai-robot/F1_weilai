@@ -378,8 +378,15 @@ controllers:
       return_to_stand_seconds: 2.0  # 舞蹈结束后 2.0s 平滑回直立站姿，便于切回 stand_mode（设为 0 则保持末帧）
     imu_conf:
       imu_frame: torso          # 真机 dcu_x1.yaml 使用 body DCU（上身 IMU），按腰部运动学反算回 base_link 骨盆系；若换装骨盆独立 IMU 改为 pelvis
+      compensate_gyro: True     # True: 扣减腰部相对角速度（默认）；False: 仅旋转姿态不减腰部角速度（排查 A/B 用）
+      mount_rpy_deg: [0.0, 0.0, 0.0]  # 可选 IMU 静态安装零偏补偿 [roll, pitch, yaw] (deg)，正值表示直立时 IMU 读出的偏置角
       gyro_bias: [0.0, 0.0, 0.0]
       max_tilt_rad: 0.85        # 倾角安全保护阈值（约 48.7°，舞蹈峰值约 31°；设为 0 关闭）
+    diag_conf:
+      enabled: True             # 自动记录 50 Hz 诊断 CSV（无锁环形缓冲 + 后台写盘，不阻塞 1000 Hz RT 控制线程）
+      output_dir: ./log         # 相对运行目录（在 build/ 下运行即写到 build/log/）
+      file_prefix: pm_diag      # 文件名格式: pm_diag_YYYYMMDD_HHMMSS_s<N>.csv
+      max_duration_s: 30.0      # 单次舞蹈会话最长记录秒数（覆盖 2s 引入 + 15s 舞蹈 + 2s 回站 + 余量；<=0 不限）
     onnx_conf:
       policy_file: cfg/control_module/policy/party_mimic/f1_dance_v6b_s0_last_deploy.onnx
       motion_file: cfg/control_module/policy/party_mimic/reference/dance1_subject3_255_706.npz

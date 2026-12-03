@@ -439,10 +439,46 @@ double TiltAngleFromQuat(const Vec4d& q_wxyz) {
   return std::acos(std::clamp(R[8], -1.0, 1.0));
 }
 
+Vec3d QuatToRpyDeg(const Vec4d& q_wxyz) {
+  constexpr double kRad2Deg = 180.0 / kPi;
+  const Mat3d R = QuatToMat(q_wxyz);
+  const double roll = std::atan2(R[7], R[8]);
+  const double pitch = std::asin(std::clamp(-R[6], -1.0, 1.0));
+  const double yaw = std::atan2(R[3], R[0]);
+  return {roll * kRad2Deg, pitch * kRad2Deg, yaw * kRad2Deg};
+}
+
+Vec4d RpyDegToQuat(const Vec3d& rpy_deg) {
+  constexpr double kDeg2Rad = kPi / 180.0;
+  const double r = rpy_deg[0] * kDeg2Rad;
+  const double p = rpy_deg[1] * kDeg2Rad;
+  const double y = rpy_deg[2] * kDeg2Rad;
+  const double cr = std::cos(r), sr = std::sin(r);
+  const double cp = std::cos(p), sp = std::sin(p);
+  const double cy = std::cos(y), sy = std::sin(y);
+  const Mat3d Rz{cy, -sy, 0.0, sy, cy, 0.0, 0.0, 0.0, 1.0};
+  const Mat3d Ry{cp, 0.0, sp, 0.0, 1.0, 0.0, -sp, 0.0, cp};
+  const Mat3d Rx{1.0, 0.0, 0.0, 0.0, cr, -sr, 0.0, sr, cr};
+  return MatToQuat(MatMul(MatMul(Rz, Ry), Rx));
+}
+
+Vec3d RelativeQuatRpyDeg(const Vec4d& q_robot_wxyz, const Vec4d& q_ref_wxyz) {
+  const Mat3d R_robot = QuatToMat(q_robot_wxyz);
+  const Mat3d R_ref = QuatToMat(q_ref_wxyz);
+  const Mat3d R_rel = MatMul(MatTranspose(R_robot), R_ref);
+  return QuatToRpyDeg(MatToQuat(R_rel));
+}
+
+Vec3d ProjectedGravityFromQuat(const Vec4d& q_wxyz) {
+  const Mat3d R = QuatToMat(q_wxyz);
+  return {-R[6], -R[7], -R[8]};
+}
+
 void CompensateTorsoImuToPelvis(const Vec4d& q_w_torso_wxyz, const Vec3d& w_torso_in_torso,
                                 double q_lumbar_yaw, double q_lumbar_roll, double q_lumbar_pitch,
                                 double dq_lumbar_yaw, double dq_lumbar_roll, double dq_lumbar_pitch,
-                                Vec4d& q_w_pelvis_wxyz, Vec3d& w_pelvis_in_pelvis) {
+                                Vec4d& q_w_pelvis_wxyz, Vec3d& w_pelvis_in_pelvis,
+                                bool compensate_gyro) {
   // F1 lumbar kinematic chain (verified against assets/f1/f1_party.xml & lumbar_kinematics.cc):
   //   lumbar_yaw   : +Z
   //   lumbar_roll  : -X (positive = tilt left)
@@ -463,13 +499,17 @@ void CompensateTorsoImuToPelvis(const Vec4d& q_w_torso_wxyz, const Vec3d& w_tors
   const Mat3d R_w_base = MatMul(R_w_torso, MatTranspose(R_bt));
   q_w_pelvis_wxyz = MatToQuat(R_w_base);
 
-  const Vec3d w_roll = MatVecMul(Rz, {-dq_lumbar_roll, 0.0, 0.0});
-  const Vec3d w_pitch = MatVecMul(RzRx, {0.0, dq_lumbar_pitch, 0.0});
-  const Vec3d w_rel_base{w_roll[0] + w_pitch[0], w_roll[1] + w_pitch[1],
-                         dq_lumbar_yaw + w_roll[2] + w_pitch[2]};
   const Vec3d w_torso_in_base = MatVecMul(R_bt, w_torso_in_torso);
-  w_pelvis_in_pelvis = {w_torso_in_base[0] - w_rel_base[0], w_torso_in_base[1] - w_rel_base[1],
-                        w_torso_in_base[2] - w_rel_base[2]};
+  if (compensate_gyro) {
+    const Vec3d w_roll = MatVecMul(Rz, {-dq_lumbar_roll, 0.0, 0.0});
+    const Vec3d w_pitch = MatVecMul(RzRx, {0.0, dq_lumbar_pitch, 0.0});
+    const Vec3d w_rel_base{w_roll[0] + w_pitch[0], w_roll[1] + w_pitch[1],
+                           dq_lumbar_yaw + w_roll[2] + w_pitch[2]};
+    w_pelvis_in_pelvis = {w_torso_in_base[0] - w_rel_base[0], w_torso_in_base[1] - w_rel_base[1],
+                          w_torso_in_base[2] - w_rel_base[2]};
+  } else {
+    w_pelvis_in_pelvis = w_torso_in_base;
+  }
 }
 
 // ---- Motion loader ----
@@ -616,6 +656,7 @@ PartyMimicRuntime::ResetSummary PartyMimicRuntime::Reset(
     delta_yaw = YawFromQuat(raw_clip.root_quat[0]) - YawFromQuat(q_imu0);
     delta_yaw = std::atan2(std::sin(delta_yaw), std::cos(delta_yaw));
   }
+  delta_yaw_rad_ = delta_yaw;
   q_yaw_align_ = YawQuat(delta_yaw);
   const Vec4d q_robot_motion_0 = QuatNormalize(QuatMul(q_yaw_align_, q_imu0));
 
