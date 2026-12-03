@@ -42,7 +42,7 @@ find_package(geometry_msgs)
 find_package(Threads REQUIRED)
 target_link_libraries(
   ${CUR_TARGET_NAME}
-  PRIVATE yaml-cpp::yaml-cpp
+  PRIVATE yaml-cpp::yaml-cpp ${CUR_SUPERIOR_NAMESPACE}::dcu_driver_module
   PUBLIC aimrt::interface::aimrt_module_cpp_interface
          aimrt::interface::aimrt_module_ros2_interface
          xyber_controller

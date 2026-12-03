@@ -1,4 +1,5 @@
 #include "control_module/rl_controller.h"
+#include "dcu_driver_module/ankle_transmission.h"
 #include <string.h>
 #include <iostream>
 #include <cmath>
@@ -146,6 +147,34 @@ void RLController::Init(const YAML::Node& cfg_node) {
                                       ? cfg_node["transition_conf"]["duration_s"].as<double>()
                                       : 0.0;
   model_label_ = cfg_node["model_label"] ? cfg_node["model_label"].as<std::string>() : std::string();
+  const auto ankle_limit = cfg_node["ankle_target_limit"];
+  if (ankle_limit && model_label_ == ankle_limit["model_label"].as<std::string>()) {
+    if (joint_names_.size() != static_cast<std::size_t>(onnx_conf_.actions_size) ||
+        lpf_conf_.paralle_list.size() != 4) {
+      throw std::invalid_argument("Ankle target limit requires exactly four parallel ankle joints");
+    }
+    const std::array<std::array<std::string, 2>, 2> ankle_names{{
+        {{"left_ankle_pitch_joint", "left_ankle_roll_joint"}},
+        {{"right_ankle_pitch_joint", "right_ankle_roll_joint"}},
+    }};
+    for (std::size_t side = 0; side < ankle_names.size(); ++side) {
+      for (std::size_t axis = 0; axis < ankle_names[side].size(); ++axis) {
+        const auto& name = ankle_names[side][axis];
+        const auto it = std::find(joint_names_.begin(), joint_names_.end(), name);
+        if (it == joint_names_.end() || lpf_conf_.paralle_list.count(name) == 0) {
+          throw std::invalid_argument("Missing parallel joint for ankle target limit: " + name);
+        }
+        ankle_target_indices_[side][axis] = static_cast<int>(it - joint_names_.begin());
+      }
+    }
+    const auto map_file = ankle_limit["map_file"].as<std::string>();
+    const double joint_limit = ankle_limit["joint_limit_rad"].as<double>();
+    const double margin = ankle_limit["margin_rad"].as<double>();
+    ankle_target_limiter_ = std::make_unique<dcu_driver_module::AnkleTargetLimiter>(map_file, joint_limit, margin);
+    limited_ankle_targets_.resize(joint_names_.size());
+    std::cerr << "[ankle_target_limit] model=" << model_label_ << " margin_rad=" << margin
+              << " joint_limit_rad=" << joint_limit << " map=" << map_file << std::endl;
+  }
   if (!r31_mode_ && walk_step_conf_.history_stride != 1) {
     throw std::invalid_argument("history_stride > 1 requires r31_mode (zero-prefix history)");
   }
@@ -511,6 +540,13 @@ bool RLController::EnqueueDiagFrame(
     if (std::abs(actions_[ii]) >= onnx_conf_.actions_clip - 1e-6) ++frame.clip_count;
   }
 
+  if (ankle_target_limiter_) {
+    for (std::size_t side = 0; side < ankle_target_indices_.size(); ++side) {
+      const auto& indices = ankle_target_indices_[side];
+      frame.ankle_pd_targets[side] = {limited_ankle_targets_[indices[0]], limited_ankle_targets_[indices[1]]};
+    }
+  }
+
   frame.imu_quat_w = propri_.imu_quat.w();
   frame.imu_quat_x = propri_.imu_quat.x();
   frame.imu_quat_y = propri_.imu_quat.y();
@@ -580,6 +616,11 @@ void RLController::DrainDiagBuffer() {
                  << ",pub_eff_" << name
                  << ",is_parallel_" << name;
         }
+        if (ankle_target_limiter_) {
+          for (const auto& indices : ankle_target_indices_) {
+            for (const auto index : indices) header << ",pos_des_limited_" << joint_names_[index];
+          }
+        }
         header << ",clip_count"
                << ",imu_quat_w,imu_quat_x,imu_quat_y,imu_quat_z"
                << ",imu_gyro_x,imu_gyro_y,imu_gyro_z"
@@ -633,6 +674,9 @@ void RLController::DrainDiagBuffer() {
             << "," << frame.pub_eff[ii]
             << "," << frame.is_parallel[ii];
       }
+      if (ankle_target_limiter_) {
+        for (const auto& target : frame.ankle_pd_targets) row << "," << target[0] << "," << target[1];
+      }
       row << "," << frame.clip_count
           << "," << frame.imu_quat_w << "," << frame.imu_quat_x << "," << frame.imu_quat_y << "," << frame.imu_quat_z
           << "," << frame.imu_gyro_x << "," << frame.imu_gyro_y << "," << frame.imu_gyro_z
@@ -679,6 +723,7 @@ void RLController::Update() {
   if (do_infer || loop_count_ % walk_step_conf_.decimation == 0) {
     ComputeObservation();
     ComputeActions();
+    UpdateAnkleTargets();
     if (diag_logging_enabled_) {
       diag_pending_frame_ = true;  // 控制模块发布本拍最终命令后入队
     }
@@ -700,6 +745,19 @@ void RLController::Update() {
     }
   }
   loop_count_++;
+}
+
+void RLController::UpdateAnkleTargets() {
+  if (!ankle_target_limiter_) return;
+  for (std::size_t side = 0; side < ankle_target_indices_.size(); ++side) {
+    const auto& indices = ankle_target_indices_[side];
+    const auto raw_position = [&](int index) {
+      return actions_[index] * walk_step_conf_.action_scale + joint_conf_.init_state(index);
+    };
+    const auto target = ankle_target_limiter_->Limit({raw_position(indices[0]), raw_position(indices[1])}, side == 0);
+    limited_ankle_targets_[indices[0]] = target[0];
+    limited_ankle_targets_[indices[1]] = target[1];
+  }
 }
 
 my_ros2_proto::msg::JointCommand RLController::GetJointCmdData() {
@@ -751,7 +809,8 @@ my_ros2_proto::msg::JointCommand RLController::GetJointCmdData() {
       out_kd = damping;
     } else {
       // 并联踝：由本控制器 PD 算出目标力矩；位置/增益置 0（纯力矩通道）
-      double tau_des = stiffness * (pos_des - propri_.joint_pos[ii]) + damping * (0.0 - propri_.joint_vel[ii]);
+      const double pd_target = ankle_target_limiter_ ? limited_ankle_targets_[ii] : pos_des;
+      double tau_des = stiffness * (pd_target - propri_.joint_pos[ii]) + damping * (0.0 - propri_.joint_vel[ii]);
       double tau_des_out = tau_des;
       if (lpf_conf_.ankle_enabled) {
         ankle_low_pass_filters_[ii].input(tau_des);

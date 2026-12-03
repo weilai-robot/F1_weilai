@@ -2,10 +2,25 @@
 // All rights reserved.
 #pragma once
 #include <memory>
+#include "dcu_driver_module/ankle_kinematics.h"
 #include "dcu_driver_module/transmission.h"
 
 namespace xyber_x1_infer::dcu_driver_module {
 struct AnkleModel;
+
+// Restricts policy targets to the published map and the simulated joint limits.
+class AnkleTargetLimiter {
+ public:
+  AnkleTargetLimiter(const std::string& path, double joint_limit_rad, double margin_rad);
+  ankle::Vec2 Limit(const ankle::Vec2& pitch_roll, bool is_left) const;
+
+ private:
+  bool Supports(const ankle::Vec2& pitch_roll, bool is_left) const;
+
+  std::shared_ptr<const AnkleModel> model_;
+  double joint_limit_rad_;
+  double margin_rad_;
+};
 
 // New F1 geometry only; existing derived-class registration signatures remain.
 class AnkleParallelTransmission : public Transmission {

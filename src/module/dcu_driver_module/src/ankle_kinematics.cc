@@ -66,9 +66,9 @@ Vec2 constraint_residual(const Geometry& g, const Vec2& q, const Vec2& m) {
   return result;
 }
 
-Vec2 inverse_position(const Geometry& g, const Vec2& q) {
-  require(std::isfinite(q[0]) && std::isfinite(q[1]), "Non-finite joint position");
-  Vec2 result{};
+namespace {
+const char* inverse_position_error(const Geometry& g, const Vec2& q, Vec2& result) {
+  if (!std::isfinite(q[0]) || !std::isfinite(q[1])) return "Non-finite joint position";
   for (int i=0;i<2;++i) {
     const auto& b=g[i];
     const auto p=rotate(b.foot,q);
@@ -76,13 +76,24 @@ Vec2 inverse_position(const Geometry& g, const Vec2& q) {
     const double a=2*b.radius*dy, c=2*b.radius*dz;
     const double rhs=b.length*b.length-dx*dx-dy*dy-dz*dz-b.radius*b.radius;
     const double rho=std::hypot(a,c);
-    require(rho>1e-15, "Degenerate crank constraint");
+    if (!(rho>1e-15)) return "Degenerate crank constraint";
     const double argument=rhs/rho;
-    require(argument>=-1-1e-12 && argument<=1+1e-12, "Unreachable joint position");
+    if (!(argument>=-1-1e-12 && argument<=1+1e-12)) return "Unreachable joint position";
     const double theta=std::atan2(a,c)+b.assembly_sign*std::acos(std::clamp(argument,-1.0,1.0));
     result[i]=std::remainder((theta-b.zero_angle)/b.motor_direction,2*kPi);
   }
+  return nullptr;
+}
+}
+
+Vec2 inverse_position(const Geometry& g, const Vec2& q) {
+  Vec2 result{};
+  if (const char* error = inverse_position_error(g, q, result)) throw std::runtime_error(error);
   return result;
+}
+
+bool try_inverse_position(const Geometry& g, const Vec2& q, Vec2& motor) {
+  return inverse_position_error(g, q, motor) == nullptr;
 }
 
 Mat2 jacobian(const Geometry& g, const Vec2& q, const Vec2& m) {

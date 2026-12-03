@@ -1,5 +1,6 @@
 #pragma once
 #include <onnxruntime/onnxruntime_cxx_api.h>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -14,6 +15,10 @@
 #include "control_module/controller_base.h"
 #include "control_module/data_file_logger.h"
 #include "control_module/rotation_tools.h"
+
+namespace xyber_x1_infer::dcu_driver_module {
+class AnkleTargetLimiter;
+}
 
 namespace xyber_x1_infer::rl_control_module {
 
@@ -43,6 +48,7 @@ class RLController : public ControllerBase {
   void UpdateStateEstimation();
   void ComputeObservation();
   void ComputeActions();
+  void UpdateAnkleTargets();
   void StartLoggingWorker();
   void LoggingWorkerLoop();
   void DrainDiagBuffer();
@@ -176,6 +182,7 @@ class RLController : public ControllerBase {
     std::vector<double> joint_effort;
     std::vector<double> pos_des_raw;  // r31 目标（滤波前）
     std::vector<double> pos_des_lpf;  // r31 目标（滤波后）
+    std::array<std::array<double, 2>, 2> ankle_pd_targets{};
     std::vector<double> tau_des_raw;
     std::vector<double> tau_des_lpf;
     std::vector<double> pub_pos;      // 过渡后实际发布的位置
@@ -235,6 +242,9 @@ class RLController : public ControllerBase {
 
   std::vector<double> pd_pos_des_raw_;
   std::vector<double> pd_pos_des_lpf_;
+  std::unique_ptr<dcu_driver_module::AnkleTargetLimiter> ankle_target_limiter_;
+  std::array<std::array<int, 2>, 2> ankle_target_indices_{};  // left/right, pitch/roll
+  std::vector<double> limited_ankle_targets_;
   std::vector<double> pd_tau_des_raw_;
   std::vector<double> pd_tau_des_lpf_;
   std::vector<int> pd_is_parallel_;
