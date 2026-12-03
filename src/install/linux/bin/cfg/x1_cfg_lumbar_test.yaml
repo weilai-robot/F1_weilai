@@ -1,15 +1,15 @@
-# F1 腰部限位 active 电驱步进测试专用顶层配置（仅启用 DcuDriverModule，避免与 ControlModule 抢发 /joint_cmd）
+# F1 吊架腰部真实限位测量专用顶层配置（与 x1_cfg_dir_test.yaml 同模式，经 run_main.sh 启动）
+# 效果：锁定除 lumbar_pitch / lumbar_roll 外的全部 27 个关节（含双腿、双臂、lumbar_yaw），仅释放腰部 pitch 和 roll 方便手掰测限位
 # 用法（在 build 目录下，吊架悬空）：
-#   终端1: ./aimrt_main --cfg_file_path=./cfg/x1_cfg_lumbar_test.yaml
-#   终端2: source ros2_source.sh && source ./install/share/ros2_plugin_proto/local_setup.bash && python3 test_lumbar_limits.py --mode active
-# 注意：如果只需要最安全的零力矩手推测限位（manual 模式），直接用正常 run_main.sh 即可，无需本配置。
+#   终端1: bash run_main.sh --cfg ./cfg/x1_cfg_lumbar_test.yaml
+#   终端2: source ros2_source.sh && python3 test_lumbar_limits.py
 aimrt:
   plugin:
     plugins:
       - name: ros2_plugin
         path: ./libaimrt_ros2_plugin.so
         options:
-          node_name: x1_lumbar_test_node
+          node_name: x1_rl_ctrl_node
           executor_type: MultiThreaded
           executor_thread_num: 4
   log:
@@ -22,6 +22,12 @@ aimrt:
           filename: x1_lumbar_test.log
           max_file_size_m: 4
           max_file_num: 10
+  executor:
+    executors:
+      - name: rl_control_pub_thread
+        type: simple_thread
+      - name: joy_stick_pub_thread
+        type: simple_thread
   channel:
     backends:
       - type: local
@@ -32,12 +38,30 @@ aimrt:
     sub_topics_options:
       - topic_name: "(.*)"
         enable_backends: [local, ros2]
+  rpc:
+    backends:
+      - type: local
+      - type: ros2
+    clients_options:
+      - func_name: "(.*)"
+        enable_backends: [local]
+    servers_options:
+      - func_name: "(.*)"
+        enable_backends: [local, ros2]
   module:
     pkgs:
       - path: ./libpkg1.so
         enable_modules:
+          - JoyStickModule
+          - ControlModule
           - DcuDriverModule
     modules:
+      - name: JoyStickModule
+        log_lvl: INFO
+        cfg_file_path: ./cfg/joy_stick_module/joy_x1.yaml
+      - name: ControlModule
+        log_lvl: INFO
+        cfg_file_path: ./cfg/control_module/rl_x1_lumbar_test.yaml
       - name: DcuDriverModule
         log_lvl: DEBUG
         cfg_file_path: ./cfg/dcu_driver_module/dcu_x1.yaml
