@@ -45,10 +45,10 @@ class PartyMimicController : public ControllerBase {
 
   struct LumbarSafetyConf {
     bool enabled = false;
-    double pitch_min = -0.232;
-    double pitch_max = 0.789;
-    double roll_min = -0.323;
-    double roll_max = 0.297;
+    double pitch_min = -0.16;
+    double pitch_max = 0.65;
+    double roll_min = -0.28;
+    double roll_max = 0.28;
     int consecutive_limit = 10;
     bool check_at_policy_rate = false;  // false: 1000Hz tick; true: 50Hz policy tick
   } lumbar_safety_conf_;
