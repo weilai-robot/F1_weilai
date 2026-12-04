@@ -72,7 +72,8 @@ bash build.sh
 - 每次切入 `party_mimic_dance` 会自动在后台线程记录 50 Hz 诊断 CSV（默认路径 `build/log/pm_diag_YYYYMMDD_HHMMSS_s<N>.csv`，单次最长 `30 s`，切回 `stand`/`idle`/`keep` 自动刷盘关闭；RT 控制线程仅写无锁 SPSC 环形缓冲，零堆分配/零磁盘 I/O）。
 - CSV 包含：原始上身 IMU 姿态/RPY/角速度/加速度（`raw_imu_*`）、腰部反算后的骨盆姿态/RPY/角速度（`pelvis_*`）、航向对齐后的 motion 系姿态与重力投影（`motion_q*`, `g_b*`）、参考根姿态与相对姿态误差（`ref_*`, `rel_*`），以及全部 29 关节的 `q`, `qd`, `ref_q`, `act`, `pos_des`, `pub_pos`, `pub_eff`, `pub_kp`, `pub_kd`。
 - 若需对 IMU 假设做免重编 A/B 排查，可在 `rl_x1.yaml` 的 `pm_dance.imu_conf` 中直接调节：
-  - `mount_rpy_deg: [roll, pitch, yaw]`：补偿上身 IMU 静态安装零偏（如站立直立时测得 `raw_imu_pitch_deg ≈ -4.5°` 则填 `[0.0, -4.5, 0.0]`）；
+  - `auto_level_from_accel: True`（默认开启）：切入舞蹈前在 `pd_stand` 静止阶段缓存加速度计重力方向，首帧左乘世界系调平四元数，自动消除上电 `ApplyDcuImuOffset()` 带来的世界系倾角零偏（同时严格保持机体角速度与腰部反算不变）；启动日志会打印 `World auto-level from accel: tilt=... deg`；
+  - `mount_rpy_deg: [roll, pitch, yaw]`：可选静态机体安装偏置补偿；
   - `compensate_gyro: False/True`：开关腰部相对角速度扣减。
 
 ## 4. 本地验证记录（2026-12-02）

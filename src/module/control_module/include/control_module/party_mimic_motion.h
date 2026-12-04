@@ -25,6 +25,9 @@ Vec3d QuatToRpyDeg(const Vec4d& q_wxyz);
 Vec4d RpyDegToQuat(const Vec3d& rpy_deg);
 Vec3d RelativeQuatRpyDeg(const Vec4d& q_robot_wxyz, const Vec4d& q_ref_wxyz);
 Vec3d ProjectedGravityFromQuat(const Vec4d& q_wxyz);
+Vec3d RotateVecByQuat(const Vec4d& q_wxyz, const Vec3d& v);
+// Minimal world-frame rotation aligning measured upward gravity vector in IMU world frame to +Z.
+Vec4d ComputeWorldLevelQuat(const Vec3d& gravity_up_world, double* tilt_rad_out = nullptr);
 
 // Convert an IMU mounted on the upper torso (body DCU / lumbar_pitch_link, aligned with base_link
 // at zero lumbar angles) into the pelvis (base_link) frame expected by PartyMimic:

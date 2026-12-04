@@ -379,6 +379,8 @@ controllers:
     imu_conf:
       imu_frame: torso          # 真机 dcu_x1.yaml 使用 body DCU（上身 IMU），按腰部运动学反算回 base_link 骨盆系；若换装骨盆独立 IMU 改为 pelvis
       compensate_gyro: True     # True: 扣减腰部相对角速度（默认）；False: 仅旋转姿态不减腰部角速度（排查 A/B 用）
+      auto_level_from_accel: True     # 切入舞蹈首帧基于静止加速度计自动调平世界系重力轴，消除上电 ApplyDcuImuOffset 造成的倾角零偏
+      auto_level_max_tilt_rad: 0.35   # 自动调平允许的最大偏置角（约 20°，超限拒绝调平防异常加速度计误触发）
       mount_rpy_deg: [0.0, 0.0, 0.0]  # 可选 IMU 静态安装零偏补偿 [roll, pitch, yaw] (deg)，正值表示直立时 IMU 读出的偏置角
       gyro_bias: [0.0, 0.0, 0.0]
       max_tilt_rad: 0.85        # 倾角安全保护阈值（约 48.7°，舞蹈峰值约 31°；设为 0 关闭）

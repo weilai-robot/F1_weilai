@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <thread>
@@ -29,6 +30,7 @@ class PartyMimicController : public ControllerBase {
                                  int32_t control_freq) override;
   void SetLoggingActive(bool active) override;
   void StopLoggingWorker() override;
+  void SetImuData(const sensor_msgs::msg::Imu imu_data) override;
 
   void Update() override;
   my_ros2_proto::msg::JointCommand GetJointCmdData() override;
@@ -36,6 +38,12 @@ class PartyMimicController : public ControllerBase {
  private:
   static constexpr size_t kMaxDiagJoints = 32;
   static constexpr size_t kDiagRingCapacity = 256;  // ~5.1 s @ 50 Hz, zero-alloc on RT thread
+  static constexpr size_t kLevelBufCapacity = 200;  // ~0.2 s @ 1000 Hz stationary accel window
+
+  struct LevelSample {
+    int64_t steady_ns = 0;
+    party_mimic::Vec3d u_world{0.0, 0.0, 1.0};
+  };
 
   struct DiagFrame {
     uint64_t session_id = 0;
@@ -48,6 +56,7 @@ class PartyMimicController : public ControllerBase {
     int32_t fault_mode = 0;
     int32_t lumbar_limit_hits = 0;
     double delta_yaw_deg = 0.0;
+    double world_level_tilt_deg = 0.0;
 
     party_mimic::Vec4d raw_imu_q{1.0, 0.0, 0.0, 0.0};
     party_mimic::Vec3d raw_imu_w{0.0, 0.0, 0.0};
@@ -72,6 +81,7 @@ class PartyMimicController : public ControllerBase {
 
   void LoadModel();
   bool UpdateStateEstimation();
+  void InitWorldLevelFromStationaryAccel();
   void ComputeActions();
 
   void StartLoggingWorker();
@@ -93,6 +103,9 @@ class PartyMimicController : public ControllerBase {
   struct ImuConf {
     bool use_torso_imu = false;  // true: body DCU IMU -> lumbar FK to pelvis; false: pelvis IMU
     bool compensate_gyro = true; // subtract lumbar relative angular velocity from torso gyro
+    bool auto_level_from_accel = false;     // align world +Z to stationary gravity on entry
+    double auto_level_max_tilt_rad = 0.35;  // ~20 deg safety cap for auto-level
+    double auto_level_max_gyro = 0.15;      // rad/s stationary gate for buffer accumulation
     party_mimic::Vec3d mount_rpy_deg{0.0, 0.0, 0.0};  // optional static mounting bias correction
     party_mimic::Vec4d q_mount_corr{1.0, 0.0, 0.0, 0.0};
     bool has_mount_corr = false;
@@ -210,6 +223,15 @@ class PartyMimicController : public ControllerBase {
   int64_t loop_count_ = 0;
   std::vector<digital_lp_filter<double>> low_pass_filters_;
   std::atomic_bool is_first_frame_{true};
+
+  // Stationary gravity-up buffer for world-frame auto-leveling (only touched before frame 0)
+  std::mutex level_buf_mutex_;
+  std::array<LevelSample, kLevelBufCapacity> level_buf_{};
+  size_t level_buf_head_ = 0;
+  size_t level_buf_count_ = 0;
+  party_mimic::Vec4d q_world_level_{1.0, 0.0, 0.0, 0.0};
+  double world_level_tilt_deg_ = 0.0;
+  int world_level_samples_ = 0;
 
   // Non-blocking background diagnostic CSV writer (SPSC ring buffer)
   std::array<DiagFrame, kDiagRingCapacity> diag_ring_{};

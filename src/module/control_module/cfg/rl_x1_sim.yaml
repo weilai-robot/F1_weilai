@@ -370,6 +370,7 @@ controllers:
     imu_conf:
       imu_frame: pelvis
       compensate_gyro: True
+      auto_level_from_accel: False
       mount_rpy_deg: [0.0, 0.0, 0.0]
       gyro_bias: [0.0, 0.0, 0.0]
       max_tilt_rad: 0.85

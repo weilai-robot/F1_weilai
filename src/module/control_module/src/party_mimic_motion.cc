@@ -474,6 +474,31 @@ Vec3d ProjectedGravityFromQuat(const Vec4d& q_wxyz) {
   return {-R[6], -R[7], -R[8]};
 }
 
+Vec3d RotateVecByQuat(const Vec4d& q_wxyz, const Vec3d& v) {
+  return MatVecMul(QuatToMat(q_wxyz), v);
+}
+
+Vec4d ComputeWorldLevelQuat(const Vec3d& gravity_up_world, double* tilt_rad_out) {
+  const double norm = std::sqrt(gravity_up_world[0] * gravity_up_world[0] +
+                                gravity_up_world[1] * gravity_up_world[1] +
+                                gravity_up_world[2] * gravity_up_world[2]);
+  if (!std::isfinite(norm) || norm < 1e-6) {
+    if (tilt_rad_out != nullptr) *tilt_rad_out = 0.0;
+    return {1.0, 0.0, 0.0, 0.0};
+  }
+  const Vec3d u{gravity_up_world[0] / norm, gravity_up_world[1] / norm, gravity_up_world[2] / norm};
+  const double cos_t = std::clamp(u[2], -1.0, 1.0);
+  if (tilt_rad_out != nullptr) {
+    *tilt_rad_out = std::acos(cos_t);
+  }
+  if (cos_t > -0.999999) {
+    // Half-angle exact quaternion rotating unit u -> (0, 0, 1):
+    //   u . e_z = u_z,  u x e_z = (u_y, -u_x, 0)
+    return QuatNormalize({1.0 + cos_t, u[1], -u[0], 0.0});
+  }
+  return {0.0, 1.0, 0.0, 0.0};
+}
+
 void CompensateTorsoImuToPelvis(const Vec4d& q_w_torso_wxyz, const Vec3d& w_torso_in_torso,
                                 double q_lumbar_yaw, double q_lumbar_roll, double q_lumbar_pitch,
                                 double dq_lumbar_yaw, double dq_lumbar_roll, double dq_lumbar_pitch,
