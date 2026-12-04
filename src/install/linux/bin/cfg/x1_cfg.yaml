@@ -28,9 +28,13 @@ aimrt:
       - type: local
       - type: ros2
     pub_topics_options: # 为 publish topic 选择后端
+      - topic_name: /super_29_rt_trigger
+        enable_backends: [local]
       - topic_name: "(.*)"
         enable_backends: [local, ros2]
     sub_topics_options: # 为 subscribe topic 选择后端
+      - topic_name: /super_29_rt_trigger
+        enable_backends: [local]
       - topic_name: "(.*)"
         enable_backends: [local, ros2]
   rpc: # rpc相关配置

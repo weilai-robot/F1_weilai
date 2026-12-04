@@ -162,6 +162,7 @@ void Super29Controller::RestartController() {
   command_received_ = {};
   history_.Reset();
   command_.fill(0.0);
+  automatic_forward_.reset();
   action_.fill(0.0f);
   tick_ = handover_tick_ = handover_steps_ = lumbar_limit_ticks_ = 0;
   started_ = has_previous_ = false;
@@ -275,8 +276,12 @@ void Super29Controller::QueueInference(Clock::time_point now) {
     std::shared_lock lock(joy_mutex_);
     joy_fresh = command_received_ != Clock::time_point{} &&
                 now - command_received_ <= command_timeout_;
-    if (joy_fresh && handover_tick_ >= handover_steps_) {
-      requested = {joy_data_.linear.x, joy_data_.linear.y, joy_data_.angular.z};
+    if (handover_tick_ >= handover_steps_) {
+      if (automatic_forward_) {
+        requested[0] = *automatic_forward_;
+      } else if (joy_fresh) {
+        requested = {joy_data_.linear.x, joy_data_.linear.y, joy_data_.angular.z};
+      }
     }
   }
   if (!std::all_of(requested.begin(), requested.end(), [](double x) { return std::isfinite(x); })) {

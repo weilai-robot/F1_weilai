@@ -1,4 +1,5 @@
 freq: 20   # 数据发布频率，单位：Hz
+rt_walk_trigger_topic: /super_29_rt_trigger
 
 float_pubs:
   - topic_name: /idle_mode

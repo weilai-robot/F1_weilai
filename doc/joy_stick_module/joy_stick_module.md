@@ -20,6 +20,8 @@ Note: During simulation, first switch the robot to ZERO state, then click reset 
 
 ![joy_map](joy_map.jpg "joy_map")
 
+From `stand`, press **RT** once to run the timed `super_29` walk. The controller commands zero for 5 seconds, commands 0.60 m/s forward for 5 seconds, then commands zero for 8 seconds before returning to `stand`. Release RT before triggering another run. Press **A** to return to `stand` early or **START** to switch to `idle`.
+
 Status description:
 
 -Idle state, no torque output from the joint

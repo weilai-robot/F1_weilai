@@ -27,12 +27,13 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-#pragma(once)
+#pragma once
 
 #include <SDL2/SDL.h>
 #include <chrono>
 #include <future>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -44,6 +45,7 @@ namespace xyber_x1_infer::joy_stick_module {
 struct JoyStruct {
   std::vector<double> axis;
   std::vector<int32_t> buttons;
+  std::optional<float> right_trigger;
 };
 
 class Joy {
@@ -71,6 +73,7 @@ class Joy {
   int dev_id_{0};
 
   SDL_Joystick* joystick_{nullptr};
+  SDL_GameController* game_controller_{nullptr};
   SDL_Haptic* haptic_{nullptr};
   int32_t joystick_instance_id_{0};
   double scaled_deadzone_{0.0};

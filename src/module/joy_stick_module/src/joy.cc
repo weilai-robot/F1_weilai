@@ -82,7 +82,7 @@ Joy::Joy() {
   // source.
   publish_soon_time_ = high_resolution_clock::now();
 
-  if (SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_HAPTIC) < 0) {
+  if (SDL_Init(SDL_INIT_GAMECONTROLLER | SDL_INIT_HAPTIC) < 0) {
     throw std::runtime_error("SDL could not be initialized: " + std::string(SDL_GetError()));
   }
   // In theory we could do this with just a timer, which would simplify the code
@@ -98,6 +98,9 @@ Joy::~Joy() {
   }
   if (haptic_ != nullptr) {
     SDL_HapticClose(haptic_);
+  }
+  if (game_controller_ != nullptr) {
+    SDL_GameControllerClose(game_controller_);
   }
   if (joystick_ != nullptr) {
     SDL_JoystickClose(joystick_);
@@ -275,7 +278,7 @@ void Joy::handleJoyDeviceAdded(const SDL_Event& e) {
     }
   }
 
-  if (e.jdevice.which != dev_id_) {
+  if (e.jdevice.which != dev_id_ || joystick_ != nullptr) {
     return;
   }
 
@@ -328,6 +331,16 @@ void Joy::handleJoyDeviceAdded(const SDL_Event& e) {
     }
   }
 
+  if (SDL_IsGameController(dev_id_)) {
+    game_controller_ = SDL_GameControllerOpen(dev_id_);
+    if (game_controller_ != nullptr &&
+        SDL_GameControllerGetBindForAxis(game_controller_, SDL_CONTROLLER_AXIS_TRIGGERRIGHT).bindType ==
+            SDL_CONTROLLER_BINDTYPE_NONE) {
+      SDL_GameControllerClose(game_controller_);
+      game_controller_ = nullptr;
+    }
+  }
+
   haptic_ = SDL_HapticOpenFromJoystick(joystick_);
   if (haptic_ != nullptr) {
     if (SDL_HapticRumbleInit(haptic_) < 0) {
@@ -349,9 +362,14 @@ void Joy::handleJoyDeviceRemoved(const SDL_Event& e) {
 
   joy_msg_.buttons.resize(0);
   joy_msg_.axis.resize(0);
+  joy_msg_.right_trigger.reset();
   if (haptic_ != nullptr) {
     SDL_HapticClose(haptic_);
     haptic_ = nullptr;
+  }
+  if (game_controller_ != nullptr) {
+    SDL_GameControllerClose(game_controller_);
+    game_controller_ = nullptr;
   }
   if (joystick_ != nullptr) {
     SDL_JoystickClose(joystick_);
@@ -385,7 +403,7 @@ void Joy::eventThread() {
         handleJoyDeviceAdded(e);
       } else if (e.type == SDL_JOYDEVICEREMOVED) {
         handleJoyDeviceRemoved(e);
-      } else {
+      } else if (e.type < SDL_CONTROLLERAXISMOTION || e.type > SDL_CONTROLLERDEVICEREMAPPED) {
         std::cout << "Unknown event type " << e.type << std::endl;
         ;
       }
@@ -403,6 +421,11 @@ void Joy::eventThread() {
       }
     }
 
+    if (game_controller_ != nullptr && SDL_GameControllerGetAttached(game_controller_)) {
+      joy_msg_.right_trigger = SDL_GameControllerGetAxis(game_controller_, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) / 32767.0f;
+    } else {
+      joy_msg_.right_trigger.reset();
+    }
     if (joystick_ != nullptr && should_publish) {
       is_update_.store(true);
     }

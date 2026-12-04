@@ -12,6 +12,7 @@
 #include "control_module/rl_controller.h"
 #include "control_module/state_machine.h"
 #include "control_module/super29_controller.h"
+#include "control_module/super29_rt_walk.h"
 // #include "control_module/joint_groups.h"
 
 using namespace std::chrono;
@@ -57,6 +58,10 @@ class ControlModule : public aimrt::ModuleBase {
   std::vector<std::string> pending_events_;
   std::atomic_bool pending_switch_{false};
   time_point<high_resolution_clock> last_trigger_time_;
+  std::shared_ptr<Super29Controller> rt_walk_controller_;
+  Super29RtTrigger rt_trigger_;
+  bool rt_requested_{};
+  Super29RtWalk rt_walk_;
 };
 
 }  // namespace xyber_x1_infer::rl_control_module

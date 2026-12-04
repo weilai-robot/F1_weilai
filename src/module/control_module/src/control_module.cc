@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <pthread.h>
 #include <stdexcept>
+#include <utility>
 
 #include "aimrt_module_ros2_interface/channel/ros2_channel.h"
 #include "control_module/global.h"
@@ -166,6 +167,22 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
               super29->SetActuatorState(msg);
             });
       }
+      if (cfg_node["rt_walk_trigger_topic"]) {
+        if (!super29) {
+          throw std::runtime_error("RT walk requires the super_29 controller");
+        }
+        rt_walk_controller_ = super29;
+        subs_.push_back(core_.GetChannelHandle().GetSubscriber(cfg_node["rt_walk_trigger_topic"].as<std::string>()));
+        ret &= aimrt::channel::Subscribe<std_msgs::msg::Float32>(subs_.back(),
+            [this](const std::shared_ptr<const std_msgs::msg::Float32>& msg) {
+              const auto now = Super29RtTrigger::Clock::now();
+              std::lock_guard lock(pending_mutex_);
+              if (rt_trigger_.Observe(msg->data, now)) {
+                rt_requested_ = true;
+                pending_switch_.store(true);
+              }
+            });
+      }
       AIMRT_CHECK_ERROR_THROW(ret, "Subscribe failed.");
 
       // 控制器发布
@@ -215,37 +232,65 @@ bool ControlModule::MainLoop() {
     cmd_msg.damping.resize(joint_cmd_index_map_.size(), 0.0);
     cmd_msg.stiffness.resize(joint_cmd_index_map_.size(), 0.0);
 
+    const auto apply_event = [&](const std::string& event) {
+      if (!state_machine_.OnEvent(event)) {
+        return false;
+      }
+      auto previous = cmd_msg;
+      for (size_t i = 0; i < previous.name.size(); ++i) {
+        const auto offset = joint_offset_map_.find(previous.name[i]);
+        if (offset != joint_offset_map_.end()) {
+          previous.position[i] -= offset->second;
+        }
+      }
+      const auto controllers = state_machine_.GetCurrentControllerNames();
+      for (const auto& name : controllers) {
+        controller_map_[name]->RestartController();
+      }
+      for (const auto& name : controllers) {
+        controller_map_[name]->SetTransitionStartCommand(previous, freq_);
+      }
+      AIMRT_INFO("Trigger event: [{}] -> {}", event, state_machine_.GetCurrentState());
+      return true;
+    };
+
     while (run_flag_) {
       next_iteration_time += period;
       std::this_thread::sleep_until(next_iteration_time);
+      const auto now = Super29RtWalk::Clock::now();
 
       // 控制线程内应用切换请求：同周期完成状态切换 + 控制器复位 + 交接起点注入，避免线程竞争与首帧跳变
+      bool rt_requested = false;
       if (pending_switch_.exchange(false)) {
-        my_ros2_proto::msg::JointCommand prev_cmd = cmd_msg;
-        for (size_t i = 0; i < prev_cmd.name.size(); ++i) {
-          auto off_it = joint_offset_map_.find(prev_cmd.name[i]);
-          if (off_it != joint_offset_map_.end()) {
-            prev_cmd.position[i] -= off_it->second;
-          }
-        }
         std::vector<std::string> events;
         {
           std::lock_guard<std::mutex> lock(pending_mutex_);
           events.swap(pending_events_);
+          rt_requested = std::exchange(rt_requested_, false) && events.empty();
         }
         for (const auto& ev : events) {
-          if (state_machine_.OnEvent(ev)) {
-            const auto now_state = state_machine_.GetCurrentState();
-            const auto names = state_machine_.GetCurrentControllerNames();
-            for (const auto& name : names) {
-              controller_map_[name]->RestartController();
-            }
-            for (const auto& name : names) {
-              controller_map_[name]->SetTransitionStartCommand(prev_cmd, freq_);
-            }
-            AIMRT_INFO("Trigger event: [{}] -> {}", ev, now_state);
+          if (apply_event(ev)) {
+            rt_walk_.Cancel();
           }
         }
+      }
+
+      if (rt_walk_controller_) {
+        bool rt_connected = false;
+        if (rt_requested || rt_walk_.Active()) {
+          std::lock_guard lock(pending_mutex_);
+          rt_connected = rt_trigger_.Connected(now);
+        }
+        if (rt_requested && rt_connected && state_machine_.GetCurrentState() == "stand" &&
+            apply_event("/super_29_mode")) {
+          rt_walk_.Start(now);
+          AIMRT_INFO("super_29: RT walk started");
+        }
+        if (rt_walk_.Update(now, rt_connected, rt_walk_controller_->ReadyForRtWalk()) &&
+            apply_event("/stand_mode")) {
+          rt_walk_.Cancel();
+        }
+        rt_walk_controller_->SetAutomaticForward(rt_walk_.ForwardCommand());
       }
 
       auto controller_names = state_machine_.GetCurrentControllerNames();

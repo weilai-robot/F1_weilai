@@ -2,6 +2,7 @@
 // All rights reserved.
 #pragma once
 #include <future>
+#include <map>
 
 #include "aimrt_module_cpp_interface/module_base.h"
 #include "joy_stick_module/joy.h"
@@ -57,6 +58,7 @@ class JoyStickModule : public aimrt::ModuleBase {
   std::vector<FloatPub> float_pubs_;
   std::vector<TwistPub> twist_pubs_;
   std::vector<ServiceClient> srv_clients_;
+  aimrt::channel::PublisherRef rt_trigger_pub_;
 
   uint32_t freq_{};
 };

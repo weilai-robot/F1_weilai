@@ -25,6 +25,10 @@ class Super29Controller final : public ControllerBase {
                                  int32_t control_frequency) override;
   void SetActuatorCommand(std::shared_ptr<const my_ros2_proto::msg::JointCommand> command);
   void SetActuatorState(std::shared_ptr<const sensor_msgs::msg::JointState> state);
+  void SetAutomaticForward(std::optional<double> forward) { automatic_forward_ = forward; }
+  bool ReadyForRtWalk() const {
+    return started_ && fault_ == Fault::None && handover_tick_ >= handover_steps_;
+  }
   void Update() override;
   my_ros2_proto::msg::JointCommand GetJointCmdData() override;
 
@@ -53,6 +57,7 @@ class Super29Controller final : public ControllerBase {
   std::array<double, 4> imu_quaternion_{};
   std::array<double, 3> imu_gyro_{}, imu_accel_{};
   std::array<double, 3> command_{}, command_min_{}, command_max_{}, command_slew_{};
+  std::optional<double> automatic_forward_;
   Super29Observation history_;
   Super29Observation::Input input_{};
   my_ros2_proto::msg::JointCommand previous_, output_;

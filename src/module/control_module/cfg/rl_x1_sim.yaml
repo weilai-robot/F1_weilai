@@ -2,6 +2,7 @@ control_frequecy: 1000
 use_sim_handles: True
 
 sub_joy_vel_name: /cmd_vel_limiter      # controller 接收的运动指令
+rt_walk_trigger_topic: /super_29_rt_trigger
 sub_imu_data_name: /imu/data            # IMU数据
 sub_joint_state_name: /joint_states     # 关节数据
 pub_joint_cmd_name: /joint_cmd          # 关节控制指令

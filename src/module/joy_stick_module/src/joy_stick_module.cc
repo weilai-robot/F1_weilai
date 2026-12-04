@@ -32,6 +32,12 @@ bool JoyStickModule::Initialize(aimrt::CoreRef core) {
       executor_ = core_.GetExecutorManager().GetExecutor("joy_stick_pub_thread");
       AIMRT_CHECK_ERROR_THROW(executor_, "Can not get executor 'joy_stick_pub_thread'.");
 
+      if (cfg_node["rt_walk_trigger_topic"]) {
+        const auto topic = cfg_node["rt_walk_trigger_topic"].as<std::string>();
+        rt_trigger_pub_ = core_.GetChannelHandle().GetPublisher(topic);
+        aimrt::channel::RegisterPublishType<std_msgs::msg::Float32>(rt_trigger_pub_);
+      }
+
       if (cfg_node["float_pubs"]) {
         for (const auto& pub : cfg_node["float_pubs"]) {
           FloatPub publisher;
@@ -105,6 +111,13 @@ void JoyStickModule::MainLoop() {
   while (run_flag_.load()) {
     JoyStruct joy_data;
     joy_->GetJoyData(joy_data);
+
+    if (rt_trigger_pub_) {
+      std_msgs::msg::Float32 trigger;
+      // A negative sample marks a disconnected or unmapped controller.
+      trigger.data = joy_data.right_trigger.value_or(-1.0f);
+      aimrt::channel::Publish<std_msgs::msg::Float32>(rt_trigger_pub_, trigger);
+    }
 
     for (auto float_pub : float_pubs_) {
       bool ret = true;
