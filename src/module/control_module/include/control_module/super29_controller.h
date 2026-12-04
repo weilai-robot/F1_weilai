@@ -1,0 +1,101 @@
+#pragma once
+
+#include <array>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <thread>
+
+#include <onnxruntime/onnxruntime_cxx_api.h>
+
+#include "control_module/controller_base.h"
+#include "control_module/super29_diagnostics.h"
+#include "control_module/super29_observation.h"
+
+namespace xyber_x1_infer::rl_control_module {
+
+class Super29Controller final : public ControllerBase {
+ public:
+  explicit Super29Controller(bool use_sim_handles, int control_frequency);
+  void Init(const YAML::Node& cfg) override;
+  void RestartController() override;
+  void SetTransitionStartCommand(const my_ros2_proto::msg::JointCommand& previous,
+                                 int32_t control_frequency) override;
+  void SetActuatorCommand(std::shared_ptr<const my_ros2_proto::msg::JointCommand> command);
+  void SetActuatorState(std::shared_ptr<const sensor_msgs::msg::JointState> state);
+  void Update() override;
+  my_ros2_proto::msg::JointCommand GetJointCmdData() override;
+
+ private:
+  using Clock = std::chrono::steady_clock;
+  static constexpr auto kJoints = Super29Observation::kJoints;
+  static constexpr int kPolicyHz = 50;
+  static constexpr auto kDiagnosticsDuration = std::chrono::seconds{20};
+  enum class Fault { None, PassiveDamping, ZeroEffort };
+
+  bool ReadFeedback(Clock::time_point now);
+  void QueueInference(Clock::time_point now);
+  void CollectInference(Clock::time_point now);
+  void InferenceLoop(std::stop_token stop);
+  void Latch(Fault fault, const char* reason);
+
+  struct Joint {
+    double q0, scale, kp, kd, effort, lower, upper;
+    bool torque;
+  };
+  std::array<Joint, kJoints> joints_{};
+  std::array<double, kJoints> q_{}, dq_{}, joint_effort_{}, target_{};
+  std::array<float, kJoints> action_{};
+  std::array<std::size_t, 3> lumbar_{};
+  std::array<double, 3> gravity_{}, angular_velocity_{}, gyro_bias_{};
+  std::array<double, 4> imu_quaternion_{};
+  std::array<double, 3> imu_gyro_{}, imu_accel_{};
+  std::array<double, 3> command_{}, command_min_{}, command_max_{}, command_slew_{};
+  Super29Observation history_;
+  Super29Observation::Input input_{};
+  my_ros2_proto::msg::JointCommand previous_, output_;
+
+  // The session must be destroyed before its environment.
+  std::unique_ptr<Ort::Env> ort_env_;
+  std::unique_ptr<Ort::Session> session_;
+  int decimation_;
+  int tick_{}, handover_tick_{}, handover_steps_{}, lumbar_limit_ticks_{};
+  double handover_seconds_{}, max_tilt_rad_{};
+  std::chrono::milliseconds command_timeout_{}, feedback_timeout_{};
+  bool torso_imu_{}, started_{}, has_previous_{};
+  Fault fault_{Fault::None};
+
+  struct InferenceRequest {
+    std::uint64_t generation;
+    Super29Observation::Input input;
+    std::optional<Super29DiagnosticFrame> diagnostic;
+    std::shared_ptr<const my_ros2_proto::msg::JointCommand> actuator_command;
+    std::shared_ptr<const sensor_msgs::msg::JointState> actuator_state;
+  };
+  struct InferenceResult {
+    std::uint64_t generation;
+    std::array<float, kJoints> actions{};
+    std::array<double, kJoints> target{};
+    bool valid{};
+  };
+  std::uint64_t generation_{};
+  Clock::time_point policy_activity_{};
+  std::mutex inference_mutex_;
+  std::condition_variable_any inference_ready_;
+  std::optional<InferenceRequest> pending_inference_;
+  std::optional<InferenceResult> completed_inference_;
+  std::unique_ptr<Super29Diagnostics> diagnostics_;
+  std::mutex actuator_mutex_;
+  std::shared_ptr<const my_ros2_proto::msg::JointCommand> actuator_command_;
+  std::shared_ptr<const sensor_msgs::msg::JointState> actuator_state_;
+  Clock::time_point actuator_command_received_{}, actuator_state_received_{};
+  Clock::time_point diagnostics_started_{};
+  std::int64_t diagnostics_start_ns_{};
+  std::uint64_t diagnostics_requested_frames_{};
+  // Destroy and join the worker before releasing its session and shared state.
+  std::jthread inference_worker_;
+};
+
+}  // namespace xyber_x1_infer::rl_control_module

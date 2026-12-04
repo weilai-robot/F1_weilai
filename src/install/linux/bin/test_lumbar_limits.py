@@ -61,7 +61,7 @@ MODE_TOPICS = (
 )
 
 
-# ---- 与 C++ party_mimic_motion.cc 完全一致的四元数与上身->骨盆反算 ----
+# ---- super29_controller.cc 采用的 F1 腰部运动学链 ----
 
 def quat_normalize(q: Tuple[float, float, float, float]) -> Tuple[float, float, float, float]:
     n = math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3])

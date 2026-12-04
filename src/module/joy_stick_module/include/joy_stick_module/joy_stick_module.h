@@ -21,6 +21,7 @@ struct TwistPub {
   std::map<std::string, uint8_t> axis;
   aimrt::channel::PublisherRef pub;
   aimrt::channel::PublisherRef pub_limiter;
+  std::shared_ptr<JoyVelLimiter> limiter;
 };
 
 struct ServiceClient {
@@ -56,7 +57,6 @@ class JoyStickModule : public aimrt::ModuleBase {
   std::vector<FloatPub> float_pubs_;
   std::vector<TwistPub> twist_pubs_;
   std::vector<ServiceClient> srv_clients_;
-  std::shared_ptr<JoyVelLimiter> limiter_ = nullptr;
 
   uint32_t freq_{};
 };

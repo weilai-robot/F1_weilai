@@ -1,9 +1,11 @@
 #pragma once
 #include <yaml-cpp/yaml.h>
+#include <chrono>
 #include <map>
 #include <mutex>
 #include <shared_mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <geometry_msgs/msg/twist.hpp>
@@ -46,6 +48,7 @@ class ControllerBase {
   geometry_msgs::msg::Twist joy_data_;
   sensor_msgs::msg::Imu imu_data_;
   sensor_msgs::msg::JointState joint_state_data_;
+  std::chrono::steady_clock::time_point command_received_{}, imu_received_{}, joints_received_{};
   // // other
   // bool is_first_frame_{true};
 };

@@ -7,11 +7,13 @@ ControllerBase::ControllerBase(const bool use_sim_handles): use_sim_handles_(use
 void ControllerBase::SetCmdData(const geometry_msgs::msg::Twist joy_data) {
   std::lock_guard<std::shared_mutex> lock(joy_mutex_);
   joy_data_ = joy_data;
+  command_received_ = std::chrono::steady_clock::now();
 }
 
 void ControllerBase::SetImuData(const sensor_msgs::msg::Imu imu_data) {
   std::lock_guard<std::shared_mutex> lock(imu_mutex_);
   imu_data_ = imu_data;
+  imu_received_ = std::chrono::steady_clock::now();
 }
 
 void ControllerBase::SetJointStateData(const sensor_msgs::msg::JointState joint_state_data, const std::unordered_map<std::string, int> &joint_state_index_map_) {
@@ -22,6 +24,7 @@ void ControllerBase::SetJointStateData(const sensor_msgs::msg::JointState joint_
     joint_state_data_.velocity[ii] = joint_state_data.velocity[joint_state_index_map_.at(joint_names_[ii])];
     joint_state_data_.effort[ii] = joint_state_data.effort[joint_state_index_map_.at(joint_names_[ii])];
   }
+  joints_received_ = std::chrono::steady_clock::now();
 }
 
 std::vector<std::string> ControllerBase::GetJointList() {

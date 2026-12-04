@@ -9,7 +9,7 @@ float_pubs:
     buttons: [0]
   - topic_name: /walk_mode
     buttons: [2]
-  - topic_name: /dance_mode      # Y 键触发 PartyMimic 舞蹈模式（从 stand 进入）
+  - topic_name: /super_29_mode   # Y 从 stand 进入 29 关节摇杆行走
     buttons: [3]
   - topic_name: /keep_mode
     buttons: [6]
@@ -32,6 +32,6 @@ twist_pubs:
       linear-x: 1
       linear-y: 0
       angular-z: 3
-    # twist的线速度和角速度限制
+    # 限制 Twist 每秒变化量，super_29 的绝对命令范围在控制器配置里。
     velocity_limit_lb: [-0.5, -0.3, -0.5]
     velocity_limit_ub: [0.5, 0.3, 0.5]

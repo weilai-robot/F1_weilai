@@ -40,7 +40,6 @@ find_package(std_msgs)
 find_package(sensor_msgs)
 find_package(geometry_msgs)
 find_package(Threads REQUIRED)
-find_package(ZLIB QUIET)
 target_link_libraries(
   ${CUR_TARGET_NAME}
   PRIVATE yaml-cpp::yaml-cpp
@@ -67,11 +66,6 @@ target_link_libraries(
          Threads::Threads
          onnxruntime
          ruckig)
-
-if(ZLIB_FOUND)
-  target_compile_definitions(${CUR_TARGET_NAME} PRIVATE PARTY_MIMIC_HAS_ZLIB)
-  target_link_libraries(${CUR_TARGET_NAME} PRIVATE ZLIB::ZLIB)
-endif()
 
 # Set test of target
 if(XYBER_X1_INFER_BUILD_TESTS AND test_files)

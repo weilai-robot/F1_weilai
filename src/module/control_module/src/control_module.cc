@@ -1,6 +1,8 @@
 #include "control_module/control_module.h"
 
+#include <algorithm>
 #include <pthread.h>
+#include <stdexcept>
 
 #include "aimrt_module_ros2_interface/channel/ros2_channel.h"
 #include "control_module/global.h"
@@ -38,6 +40,14 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
         bool ret = aimrt::channel::Subscribe<std_msgs::msg::Float32>(subs_.back(),
           [this, trigger_topic](const std::shared_ptr<const std_msgs::msg::Float32>& /*msg*/) {
             std::lock_guard<std::mutex> lock(pending_mutex_);
+            if (trigger_topic == "/idle_mode") {
+              pending_events_ = {trigger_topic};
+              pending_switch_.store(true);
+              return;
+            }
+            if (!pending_events_.empty() && pending_events_.front() == "/idle_mode") {
+              return;
+            }
             if (Throttler(high_resolution_clock::now(), last_trigger_time_, milliseconds(1000))) {
               pending_events_.push_back(trigger_topic);
               pending_switch_.store(true);
@@ -51,14 +61,16 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
       // }
 
       // 解析控制器
+      std::shared_ptr<Super29Controller> super29;
       for (auto iter = cfg_node["controllers"].begin(); iter != cfg_node["controllers"].end(); iter++) {
         std::string controller_name = iter->first.as<std::string>();
         // printf("controller: %s\n", controller_name.c_str());
 
         if (controller_name.substr(0, 3) == "rl_") {
           controller_map_[controller_name] = std::make_shared<RLController>(use_sim_handles_);
-        } else if (controller_name.substr(0, 3) == "pm_") {
-          controller_map_[controller_name] = std::make_shared<PartyMimicController>(use_sim_handles_);
+        } else if (controller_name == "super_29") {
+          super29 = std::make_shared<Super29Controller>(use_sim_handles_, freq_);
+          controller_map_[controller_name] = super29;
         } else if (controller_name.substr(0, 3) == "pd_") {
           controller_map_[controller_name] = std::make_shared<PDController>(use_sim_handles_);
         } else {
@@ -68,15 +80,18 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
         controller_map_[controller_name]->Init(iter->second);
       }
 
-      // 设置 joint_xxx_index_map_ 的尺度
-      for (const auto& joint : cfg_node["joint_list"]) {
-        joint_state_index_map_[joint.as<std::string>()] = -1;
-      }
       std::vector<std::string> joint_list = cfg_node["joint_list"].as<std::vector<std::string>>();
       for (size_t ii = 0; ii < joint_list.size(); ++ii) {
         joint_cmd_index_map_[joint_list[ii]] = ii;
       }
       joint_offset_map_ = cfg_node["joint_offset"].as<std::map<std::string, double>>();
+      for (const auto& [name, controller] : controller_map_) {
+        for (const auto& joint : controller->GetJointList()) {
+          if (!joint_cmd_index_map_.contains(joint) || !joint_offset_map_.contains(joint)) {
+            throw std::runtime_error("Controller " + name + " has unknown joint " + joint);
+          }
+        }
+      }
       // printf("joint_cmd_index_map_: ");
       // for (const auto& pair : joint_cmd_index_map_) {
       //   printf("%s: %d, ", pair.first.c_str(), pair.second);
@@ -96,7 +111,7 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
       subs_.push_back(core_.GetChannelHandle().GetSubscriber(cfg_node["sub_imu_data_name"].as<std::string>()));
       ret &= aimrt::channel::Subscribe<sensor_msgs::msg::Imu>(subs_.back(), 
         [this](const std::shared_ptr<const sensor_msgs::msg::Imu>& msg) {
-          // 广播到所有控制器（与 /joint_states 一致），保证切换到 PartyMimic/RL 的首帧即拥有最新 IMU 数据
+          // 广播到所有控制器，切换模式时可立即读取最新 IMU。
           for (const auto& controller : controller_map_) {
             controller.second->SetImuData(*msg);
           }
@@ -105,11 +120,26 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
       subs_.push_back(core_.GetChannelHandle().GetSubscriber(cfg_node["sub_joint_state_name"].as<std::string>()));
       ret &= aimrt::channel::Subscribe<sensor_msgs::msg::JointState>(subs_.back(), 
         [this](const std::shared_ptr<const sensor_msgs::msg::JointState>& msg) {
-          // 仅初始化一次 joint_state_index_map_
-          if (joint_state_index_map_.begin()->second == -1) {
-            for (size_t i = 0; i < msg->name.size(); i++) {
-              joint_state_index_map_[msg->name[i]] = i;
+          std::lock_guard lock(joint_state_map_mutex_);
+          const auto count = msg->name.size();
+          if (count == 0 || msg->position.size() != count || msg->velocity.size() != count ||
+              msg->effort.size() != count) {
+            return;
+          }
+          if (msg->name != joint_state_names_) {
+            std::unordered_map<std::string, int> indices;
+            for (size_t i = 0; i < count; ++i) {
+              if (!indices.emplace(msg->name[i], i).second) {
+                return;
+              }
             }
+            for (const auto& [joint, _] : joint_cmd_index_map_) {
+              if (!indices.contains(joint)) {
+                return;
+              }
+            }
+            joint_state_index_map_ = std::move(indices);
+            joint_state_names_ = msg->name;
           }
 
           // 新设置的 offset
@@ -122,6 +152,20 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
             controller.second->SetJointStateData(temp_msg, joint_state_index_map_);
           }
         });
+      if (super29 && cfg_node["sub_actuator_cmd_name"]) {
+        subs_.push_back(core_.GetChannelHandle().GetSubscriber(cfg_node["sub_actuator_cmd_name"].as<std::string>()));
+        ret &= aimrt::channel::Subscribe<my_ros2_proto::msg::JointCommand>(subs_.back(),
+            [super29](const std::shared_ptr<const my_ros2_proto::msg::JointCommand>& msg) {
+              super29->SetActuatorCommand(msg);
+            });
+      }
+      if (super29 && cfg_node["sub_actuator_state_name"]) {
+        subs_.push_back(core_.GetChannelHandle().GetSubscriber(cfg_node["sub_actuator_state_name"].as<std::string>()));
+        ret &= aimrt::channel::Subscribe<sensor_msgs::msg::JointState>(subs_.back(),
+            [super29](const std::shared_ptr<const sensor_msgs::msg::JointState>& msg) {
+              super29->SetActuatorState(msg);
+            });
+      }
       AIMRT_CHECK_ERROR_THROW(ret, "Subscribe failed.");
 
       // 控制器发布

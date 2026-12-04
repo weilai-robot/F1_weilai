@@ -2,6 +2,9 @@
 // All rights reserved.
 #include "joy_stick_module/joy_stick_module.h"
 
+#include <array>
+#include <utility>
+
 #include <yaml-cpp/yaml.h>
 
 #include "aimrt_module_ros2_interface/channel/ros2_channel.h"
@@ -55,7 +58,8 @@ bool JoyStickModule::Initialize(aimrt::CoreRef core) {
             auto ub = pub["velocity_limit_ub"].as<std::vector<double>>();
             array_t lb_array = Eigen::Map<array_t>(lb.data(), lb.size());
             array_t ub_array = Eigen::Map<array_t>(ub.data(), ub.size());
-            limiter_ = std::make_shared<JoyVelLimiter>(pub["axis"].size(), 1.0 / freq_, lb_array, ub_array);
+            publisher.limiter = std::make_shared<JoyVelLimiter>(pub["axis"].size(), 1.0 / freq_,
+                                                                lb_array, ub_array);
           }
           twist_pubs_.push_back(std::move(publisher));
         }
@@ -98,7 +102,6 @@ void JoyStickModule::MainLoop() {
   // TODO: prepare rpc
   // std_srvs::srv::EmptySyncProxy rpc_proxy(core_.GetRpcHandle());
   std_msgs::msg::Float32 button_msgs;
-  geometry_msgs::msg::Twist vel_msgs;
   while (run_flag_.load()) {
     JoyStruct joy_data;
     joy_->GetJoyData(joy_data);
@@ -117,7 +120,7 @@ void JoyStickModule::MainLoop() {
       }
     }
 
-    for (auto twist_pub : twist_pubs_) {
+    for (const auto& twist_pub : twist_pubs_) {
       bool ret = true;
       for (auto button : twist_pub.buttons) {
         if (button >= joy_data.buttons.size()) {
@@ -126,58 +129,39 @@ void JoyStickModule::MainLoop() {
         }
         ret &= joy_data.buttons[button];
       }
-      if (ret && limiter_) {
-        array_t target_pos;
-        target_pos.resize(joy_data.axis.size());
-        int32_t idx = 0;
+      for (const auto& [_, axis] : twist_pub.axis) {
+        ret &= axis < joy_data.axis.size();
+      }
 
-        if (twist_pub.axis.find("linear-x") != twist_pub.axis.end()) {
-          vel_msgs.linear.x = joy_data.axis[twist_pub.axis["linear-x"]];
-          target_pos[idx++] = joy_data.axis[twist_pub.axis["linear-x"]];
+      geometry_msgs::msg::Twist message;
+      const std::array<std::pair<const char*, double*>, 6> fields{{
+          {"linear-x", &message.linear.x}, {"linear-y", &message.linear.y},
+          {"linear-z", &message.linear.z}, {"angular-x", &message.angular.x},
+          {"angular-y", &message.angular.y}, {"angular-z", &message.angular.z},
+      }};
+      array_t target = array_t::Zero(twist_pub.axis.size());
+      int idx = 0;
+      for (const auto& [name, value] : fields) {
+        const auto axis = twist_pub.axis.find(name);
+        if (axis != twist_pub.axis.end()) {
+          *value = target[idx++] = ret ? joy_data.axis[axis->second] : 0.0;
         }
-        if (twist_pub.axis.find("linear-y") != twist_pub.axis.end()) {
-          vel_msgs.linear.y = joy_data.axis[twist_pub.axis["linear-y"]];
-          target_pos[idx++] = joy_data.axis[twist_pub.axis["linear-y"]];
+      }
+      aimrt::channel::Publish<geometry_msgs::msg::Twist>(twist_pub.pub, message);
+      if (twist_pub.limiter) {
+        if (ret) {
+          const array_t state = twist_pub.limiter->update(target);
+          idx = 0;
+          for (const auto& [name, value] : fields) {
+            if (twist_pub.axis.contains(name)) {
+              *value = state[idx++];
+            }
+          }
+        } else {
+          // Send zero immediately. super_29 applies its own stop ramp from the applied speed.
+          twist_pub.limiter->reset();
         }
-        if (twist_pub.axis.find("linear-z") != twist_pub.axis.end()) {
-          vel_msgs.linear.z = joy_data.axis[twist_pub.axis["linear-z"]];
-          target_pos[idx++] = joy_data.axis[twist_pub.axis["linear-z"]];
-        }
-        if (twist_pub.axis.find("angular-x") != twist_pub.axis.end()) {
-          vel_msgs.angular.x = joy_data.axis[twist_pub.axis["angular-x"]];
-          target_pos[idx++] = joy_data.axis[twist_pub.axis["angular-x"]];
-        }
-        if (twist_pub.axis.find("angular-y") != twist_pub.axis.end()) {
-          vel_msgs.angular.y = joy_data.axis[twist_pub.axis["angular-y"]];
-          target_pos[idx++] = joy_data.axis[twist_pub.axis["angular-y"]];
-        }
-        if (twist_pub.axis.find("angular-z") != twist_pub.axis.end()) {
-          vel_msgs.angular.z = joy_data.axis[twist_pub.axis["angular-z"]];
-          target_pos[idx++] = joy_data.axis[twist_pub.axis["angular-z"]];
-        }
-        aimrt::channel::Publish<geometry_msgs::msg::Twist>(twist_pub.pub, vel_msgs);
-
-        array_t state = limiter_->update(target_pos);
-        idx = 0;
-        if (twist_pub.axis.find("linear-x") != twist_pub.axis.end()) {
-          vel_msgs.linear.x = state[idx++];
-        }
-        if (twist_pub.axis.find("linear-y") != twist_pub.axis.end()) {
-          vel_msgs.linear.y = state[idx++]; 
-        }
-        if (twist_pub.axis.find("linear-z") != twist_pub.axis.end()) {
-          vel_msgs.linear.z = state[idx++];
-        }
-        if (twist_pub.axis.find("angular-x") != twist_pub.axis.end()) {
-          vel_msgs.angular.x = state[idx++];
-        }
-        if (twist_pub.axis.find("angular-y") != twist_pub.axis.end()) {
-          vel_msgs.angular.y = state[idx++];
-        }
-        if (twist_pub.axis.find("angular-z") != twist_pub.axis.end()) {
-          vel_msgs.angular.z = state[idx++];
-        }
-        aimrt::channel::Publish<geometry_msgs::msg::Twist>(twist_pub.pub_limiter, vel_msgs);
+        aimrt::channel::Publish<geometry_msgs::msg::Twist>(twist_pub.pub_limiter, message);
       }
     }
 
