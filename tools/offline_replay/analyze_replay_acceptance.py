@@ -4,13 +4,17 @@ Inputs (per <root>/replay_out/<model>/): aimrt.log, joint_cmd.csv, summary.json,
 diag/*.csv, tm/*.bin.
 Checks: YAML/ONNX load + startup log fields, walk_diag sessions per model, diag
 inference cadence (100 Hz), gain mapping per route, zero-prefix history resets,
-and tm_obs_input .bin (frame count + element-wise match against inputs
-reconstructed from the independent walk_diag CSV).
+and tm_obs_input .bin (session log integrity gate + frame count + element-wise
+match against inputs reconstructed from the independent walk_diag CSV).
+A .bin is used for frame-wise alignment only when its [tm_obs_input] log line
+reports a normal close with dropped=0, attempted==written and the file size
+equals written x frame bytes; otherwise the session is reported INCOMPLETE.
 
 Usage: analyze_replay_acceptance.py <root> [--long]
 """
 import csv
 import json
+import re
 import statistics
 import sys
 from pathlib import Path
@@ -38,6 +42,12 @@ TM_MAX_FRAMES = 1000                      # 每次进入行走 10 s @ 100 Hz
 # 状态切换回调按 1 s 节拍执行（实测最长延迟 ~0.97 s），加 0.3 s 交接过渡：
 # 增益检查从 walk 触发后 1.3 s 起，避开过渡段。
 GAIN_WINDOW_START_MARGIN = 1.3
+# rl_controller 每个 .bin 会话的收尾日志（正常/异常同一行格式）。
+TM_SESSION_RE = re.compile(
+    r'\[tm_obs_input\] (?P<status>finished|INCOMPLETE) '
+    r'file=(?P<file>\S+) session_id=(?P<session_id>\d+) '
+    r'attempted=(?P<attempted>\S+) written=(?P<written>\d+) '
+    r'dropped=(?P<dropped>\S+) reason=(?P<reason>\w+)')
 
 
 def read_joint_csv(path):
@@ -108,19 +118,68 @@ def expected_onnx_frame(raw, k):
     return np.clip(np.asarray(frame, dtype='f8'), -OBS_CLIP, OBS_CLIP)
 
 
-def tm_check(directory, diag_paths, long_mode):
+def tm_session_records(log_text):
+    """解析 [tm_obs_input] 会话收尾日志，按 .bin 文件名索引。"""
+    records = {}
+    errors = []
+    for line in log_text.splitlines():
+        match = TM_SESSION_RE.search(line)
+        if not match:
+            if '[tm_obs_input] INCOMPLETE' in line:
+                errors.append(line.strip())
+            continue
+        item = match.groupdict()
+        try:
+            item['attempted'] = int(item['attempted'])
+            item['dropped'] = int(item['dropped'])
+        except ValueError:  # record=missing 时字段为 unknown
+            item['attempted'] = -1
+            item['dropped'] = -1
+        item['written'] = int(item['written'])
+        name = Path(item['file']).name
+        if name == '-':
+            errors.append(f'session {item["session_id"]}: {item["status"]} without .bin (reason={item["reason"]})')
+        elif name in records:
+            errors.append(f'{name}: duplicate [tm_obs_input] session log line')
+        else:
+            records[name] = item
+    return records, errors
+
+
+def tm_check(directory, diag_paths, long_mode, log_text):
     bins = sorted((directory / 'tm').glob('tm_obs_input_*.bin'))
     sessions = []
-    detail = []
+    records, detail = tm_session_records(log_text)
     if len(bins) != len(diag_paths):
         detail.append(f'session count mismatch: bin={len(bins)} diag={len(diag_paths)}')
+    bin_names = {path.name for path in bins}
+    for name, record in records.items():
+        if name not in bin_names:
+            detail.append(f'{name}: {record["status"]} without .bin (reason={record["reason"]})')
     for bin_path, diag_path in zip(bins, diag_paths):
         size = bin_path.stat().st_size
         frames = size // FRAME_BYTES
         rows = read_diag_rows(diag_path)
         raw = raw_obs_from_rows(rows)
         expect_frames = min(len(rows), TM_MAX_FRAMES)
-        count_ok = size == frames * FRAME_BYTES and frames == expect_frames
+        record = records.get(bin_path.name)
+        # 完整性门（与 rl_controller 收尾日志同口径）：正常关闭、无丢帧、
+        # attempted==written、字节数==written×帧字节；不满足则该 .bin 不做逐帧对齐。
+        integrity_ok = (
+            record is not None
+            and record['status'] == 'finished'
+            and record['reason'] in ('session_end', 'frame_limit', 'worker_stop')
+            and record['dropped'] == 0
+            and record['attempted'] == record['written'] > 0
+            and size == record['written'] * FRAME_BYTES
+        )
+        if not record:
+            detail.append(f'{bin_path.name}: no [tm_obs_input] session log line')
+        elif not integrity_ok:
+            detail.append(f'{bin_path.name}: integrity gate failed '
+                          f'(status={record["status"]}, attempted={record["attempted"]}, '
+                          f'written={record["written"]}, dropped={record["dropped"]}, bytes={size})')
+        count_ok = size == frames * FRAME_BYTES and frames == expect_frames and integrity_ok
         max_err = 0.0
         finite_ok = count_ok and bool(raw) and np.isfinite(np.asarray(raw, dtype='f8')).all()
         if count_ok and frames:
@@ -138,16 +197,24 @@ def tm_check(directory, diag_paths, long_mode):
         sessions.append({'file': diag_path.name, 'bin': bin_path.name, 'bytes': size,
                          'frames': frames, 'diag_rows': len(rows),
                          'expected_frames': expect_frames,
+                         'status': record['status'] if record else None,
+                         'reason': record['reason'] if record else None,
+                         'attempted': record['attempted'] if record else None,
+                         'written': record['written'] if record else None,
+                         'dropped': record['dropped'] if record else None,
+                         'integrity_ok': bool(integrity_ok),
                          'count_ok': bool(count_ok), 'finite_ok': bool(finite_ok),
                          'max_abs_err': round(max_err, 8)})
     if long_mode:
         # 连续行走 > 10 s：单会话 .bin 在 1000 帧收尾，walk_diag 继续记录
         cap_ok = len(bins) == 1 and bool(sessions) and \
-            sessions[0]['frames'] == TM_MAX_FRAMES and sessions[0]['diag_rows'] > TM_MAX_FRAMES
+            sessions[0]['frames'] == TM_MAX_FRAMES and sessions[0]['diag_rows'] > TM_MAX_FRAMES and \
+            sessions[0]['reason'] == 'frame_limit'
     else:
         cap_ok = len(bins) >= 2 and all(s['frames'] <= TM_MAX_FRAMES for s in sessions)
     ok = bool(cap_ok) and not detail and \
-        all(s['count_ok'] and s['finite_ok'] and s['max_abs_err'] <= 1e-3 for s in sessions)
+        all(s['integrity_ok'] and s['count_ok'] and s['finite_ok'] and s['max_abs_err'] <= 1e-3
+            for s in sessions)
     return {'pass': ok, 'long_mode': long_mode, 'cap_ok': bool(cap_ok),
             'sessions': sessions, 'detail': detail}
 
@@ -236,7 +303,8 @@ def main():
             all(s['mean_gap_ms'] is not None and 8.5 <= s['mean_gap_ms'] <= 11.5 for s in sessions)
         entry['checks']['walk_diag'] = {'pass': diag_ok, 'sessions': sessions, 'triggered_log': triggered}
         entry['checks']['history_resets'] = {'pass': resets >= min_sessions, 'count': resets}
-        entry['checks']['tm_obs_input'] = tm_check(directory, diag_paths, long_mode)
+        entry['checks']['tm_obs_input'] = tm_check(
+            directory, diag_paths, long_mode, log_text)
 
         for check in entry['checks'].values():
             if not check.get('pass'):
@@ -252,6 +320,8 @@ def main():
               f"diag={entry['checks']['walk_diag']['sessions']}  "
               f"tm_sessions={[s['frames'] for s in tm['sessions']]}  max_err={[s['max_abs_err'] for s in tm['sessions']]}")
 
+    return 0 if all(entry['result'] == 'pass' for entry in report.values()) else 1
+
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

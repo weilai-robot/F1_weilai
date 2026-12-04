@@ -52,13 +52,17 @@ class RLController : public ControllerBase {
   void StartLoggingWorker();
   void LoggingWorkerLoop();
   void DrainDiagBuffer();
-  void DrainTmBuffer();
+  struct TmSessionEnd;
+  void DrainTmBuffer(bool allow_test_stall);
   void FinalizeDiagLogging(const char *reason);
-  void FinalizeTmLogging(const char *reason);
+  void FinalizeTmLogging(const TmSessionEnd &end);
   bool EnqueueDiagFrame(const my_ros2_proto::msg::JointCommand &cmd,
                         const std::unordered_map<std::string, int> &joint_indices,
                         JoystickCmdSource joystick_cmd_source);
-  bool EnqueueTmFrame();
+  bool EnqueueTmFrame(uint64_t session_id);
+  void BeginTmSession(uint64_t session_id);
+  void FinishTmSession(const char *reason);
+  void ReportTmQueueOverflow();
 
  private:
   struct WalkStepConf {
@@ -225,16 +229,43 @@ class RLController : public ControllerBase {
     std::vector<float> observations;  // 实际送入 ONNX 的输入帧（历史抽帧+裁剪后）
   };
 
+  struct TmSessionEnd {
+    uint64_t session_id{0};
+    uint64_t attempted{0};
+    uint64_t dropped{0};
+    uint64_t frames_enqueued{0};  // 此会话结束时，全局已入队的帧数
+    const char *reason{nullptr};
+  };
+
   DataFileLogger tm_logger_;
   bool tm_logging_enabled_{false};
-  bool tm_logging_triggered_{false};
-  int tm_log_count_{0};
   int tm_log_max_count_{0};
   std::string tm_log_dir_;
-  uint64_t tm_file_session_{0};  // 写盘线程持有
-  uint64_t tm_sample_session_{0};  // 控制线程持有：当前采样会话
-  int tm_sample_count_{0};         // 控制线程持有：本会话已采推理拍数（上限 10s）
-  std::atomic_size_t tm_dropped_count_{0};
+  bool tm_file_open_{false};       // 以下由写盘线程持有
+  uint64_t tm_written_{0};
+  uint64_t tm_frames_drained_{0};
+  uint64_t tm_file_session_{0};
+  std::string tm_current_file_;
+  const char *tm_file_error_{nullptr};
+
+  uint64_t tm_sample_session_{0};  // 以下计数由控制线程持有
+  uint64_t tm_sample_count_{0};
+  uint64_t tm_dropped_{0};
+  uint64_t tm_frames_enqueued_{0};
+
+  // 独立单生产者/单消费者队列。开始采样前确保有空位供本会话收尾。
+  static constexpr size_t kTmSessionEndCapacity = 64;
+  std::array<TmSessionEnd, kTmSessionEndCapacity> tm_session_ends_{};
+  std::atomic<size_t> tm_end_write_idx_{0};
+  std::atomic<size_t> tm_end_read_idx_{0};
+  std::atomic<uint64_t> tm_skipped_sessions_{0};
+
+  // 故障注入（env F1_TM_TEST_STALL_MS>0）：新会话开文件前暂停 .bin 排空，
+  // 用于复现"首次开文件前环形缓冲已满"的丢帧场景；默认 0 关闭。
+  std::chrono::milliseconds tm_test_stall_ms_{0};
+  uint64_t tm_stalled_session_{0};  // 写盘线程持有：已注入过的会话
+  std::chrono::steady_clock::time_point tm_stall_until_{};
+  bool tm_stall_active_{false};
 
   std::vector<TmFrame> tm_ring_;
   std::atomic<size_t> tm_write_idx_{0};
