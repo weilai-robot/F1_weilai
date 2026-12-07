@@ -1,0 +1,698 @@
+robot@robot:~/F1-ENCOS-GITHUB/build$ bash run.sh
+[sudo] password for robot: 
+  ✓ [1] 非 root 身份（将检查 setcap）
+[run_main] preflight 检查（cfg=./cfg/x1_cfg.yaml）
+  ✓ [2] 无残留 aimrt_main
+  ✓ [3] 顶层 cfg 可解析 → Control:./cfg/control_module/rl_x1.yaml DcuDriver:./cfg/dcu_driver_module/dcu_x1.yaml
+  ✓ [4] 三件套二进制就位
+[run_main] RT 权限预检（rt_perm_check.sh，需实时优先级 ≥ 90）
+[perm_check] ✓ 判据③ 实时优先级限额 99 ≥ 90
+  ✓ [5] RT 权限预检通过
+[run_main] 环境门禁检查（rt_gate_check.sh，status=/run/f1-rt-verify/status，nic=enp2s0，bind_cpu=4,6）
+[gate_check] ✓ 验收凭证存在（/run/f1-rt-verify/status）
+[gate_check] ✓ 验收凭证: PASS（环境合格）
+[gate_check] ✓ EtherCAT 网口 enp2s0 存在且 UP（链路通）
+[gate_check] ✓ bind CPU 在线（4 6）
+[gate_check] ✓ 环境门禁通过（凭证 PASS + 网口 UP + CPU 在线）
+  ✓ [6] 环境门禁通过（status 判定 + 网口 UP + CPU 在线）
+  ✓ [7] ONNX 模型就位
+[ros2] /opt/ros/humble/setup.bash
+  ✓ [8] ROS2 source 成功
+[run_main][WARN] 未发现颈部串口 /dev/ttyUSB0, 跳过使能
+  ✓ setcap: cap_net_raw 已就绪（跳过）
+[run_main] 启动 aimrt_main（cfg=./cfg/x1_cfg.yaml，后台运行；日志见终端与 ./log/x1_rl_ctrl.log）
+[run_main] aimrt_main PID=46123
+[run_main] 启动后 RT 验证（轮询最多 15s）
+AimRT start, version: 1.7.0
+[2026-11-26 17:28:07.164854][Info][46123][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/configurator/configurator_manager.cc:57 @Initialize]Cfg file path: /home/robot/F1-ENCOS-GITHUB/build/cfg/x1_cfg.yaml
+[2026-11-26 17:28:07.165628][Info][46123][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/configurator/configurator_manager.cc:87 @Initialize]Configurator manager init complete
+[2026-11-26 17:28:07.182339][Trace][46123][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/plugin/plugin_manager.cc:121 @Initialize]Load plugin 'ros2_plugin' succeeded.
+[2026-11-26 17:28:07.182448][Info][46123][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/plugin/plugin_manager.cc:135 @Initialize]Plugin manager init complete
+[2026-11-26 17:28:07.182498][Info][46123][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/executor/main_thread_executor.cc:63 @Initialize]Main thread executor init complete
+[2026-11-26 17:28:07.182586][Info][46123][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/executor/guard_thread_executor.cc:117 @Initialize]Guard thread executor init complete
+[2026-11-26 17:28:07.182655][Trace][46123][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/executor/executor_manager.cc:91 @Initialize]Gen executor 'rl_control_pub_thread' success.
+[2026-11-26 17:28:07.182707][Trace][46123][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/executor/executor_manager.cc:91 @Initialize]Gen executor 'joy_stick_pub_thread' success.
+[2026-11-26 17:28:07.182741][Info][46123][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/executor/executor_manager.cc:102 @Initialize]Executor manager init complete
+[2026-11-26 17:28:07.182973][Info][46123][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/logger/logger_manager.cc:117 @Initialize]Logger manager init complete
+[2026-11-26 17:28:07.182987][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/aimrt_core.cc:47 @PrintStartupInfo]
+  ╔═══════════════════════════════════════════════════════════╗
+  ║                                                           ║
+  ║           █████╗ ██╗███╗   ███╗██████╗ ████████╗          ║
+  ║          ██╔══██╗██║████╗ ████║██╔══██╗╚══██╔══╝          ║
+  ║          ███████║██║██╔████╔██║██████╔╝   ██║             ║
+  ║          ██╔══██║██║██║╚██╔╝██║██╔══██╗   ██║             ║
+  ║          ██║  ██║██║██║ ╚═╝ ██║██║  ██║   ██║             ║
+  ║          ╚═╝  ╚═╝╚═╝╚═╝     ╚═╝╚═╝  ╚═╝   ╚═╝             ║
+  ║                                                           ║
+  ║        Modern High Performance Robotics Framework         ║
+  ║        Official Website: https://aimrt.org                ║
+  ║        Documentation:    https://docs.aimrt.org           ║
+  ║        Version:          v1.7.0                           ║
+  ╚═══════════════════════════════════════════════════════════╝
+  
+[2026-11-26 17:28:07.183046][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/allocator/allocator_manager.cc:37 @Initialize]Allocator manager init complete
+[2026-11-26 17:28:07.183148][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/rpc/rpc_manager.cc:175 @Initialize]Rpc manager init complete
+[2026-11-26 17:28:07.183246][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/channel/channel_manager.cc:176 @Initialize]Channel manager init complete
+[2026-11-26 17:28:07.183257][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/parameter/parameter_manager.cc:37 @Initialize]Parameter manager init complete
+[INFO] XyberController is created. Ver 0.5.0, Compiled in Nov 26 2026 15:58:49.
+[DEBUG] Dcu body id 1 created.
+[DEBUG] Dcu body attach left_shoulder_pitch_actuator on channel 1 (can_id 1).
+[DEBUG] Attach actuator left_shoulder_pitch_actuator type 0 on slave body.
+[DEBUG] Dcu body attach left_shoulder_roll_actuator on channel 1 (can_id 2).
+[DEBUG] Attach actuator left_shoulder_roll_actuator type 0 on slave body.
+[DEBUG] Dcu body attach left_shoulder_yaw_actuator on channel 1 (can_id 3).
+[DEBUG] Attach actuator left_shoulder_yaw_actuator type 1 on slave body.
+[DEBUG] Dcu body attach left_elbow_pitch_actuator on channel 1 (can_id 4).
+[DEBUG] Attach actuator left_elbow_pitch_actuator type 1 on slave body.
+[DEBUG] Dcu body attach left_elbow_yaw_actuator on channel 1 (can_id 5).
+[DEBUG] Attach actuator left_elbow_yaw_actuator type 1 on slave body.
+[DEBUG] Dcu body attach left_wrist_front_actuator on channel 1 (can_id 6).
+[DEBUG] Attach actuator left_wrist_front_actuator type 2 on slave body.
+[DEBUG] Dcu body attach left_wrist_back_actuator on channel 1 (can_id 7).
+[DEBUG] Attach actuator left_wrist_back_actuator type 2 on slave body.
+[DEBUG] Dcu body attach left_claw_actuator on channel 1 (can_id 8).
+[DEBUG] Attach actuator left_claw_actuator type 3 on slave body.
+[DEBUG] Dcu body attach right_shoulder_pitch_actuator on channel 2 (can_id 1).
+[DEBUG] Attach actuator right_shoulder_pitch_actuator type 0 on slave body.
+[DEBUG] Dcu body attach right_shoulder_roll_actuator on channel 2 (can_id 2).
+[DEBUG] Attach actuator right_shoulder_roll_actuator type 0 on slave body.
+[DEBUG] Dcu body attach right_shoulder_yaw_actuator on channel 2 (can_id 3).
+[DEBUG] Attach actuator right_shoulder_yaw_actuator type 1 on slave body.
+[DEBUG] Dcu body attach right_elbow_pitch_actuator on channel 2 (can_id 4).
+[DEBUG] Attach actuator right_elbow_pitch_actuator type 1 on slave body.
+[DEBUG] Dcu body attach right_elbow_yaw_actuator on channel 2 (can_id 5).
+[DEBUG] Attach actuator right_elbow_yaw_actuator type 1 on slave body.
+[DEBUG] Dcu body attach right_wrist_back_actuator on channel 2 (can_id 6).
+[DEBUG] Attach actuator right_wrist_back_actuator type 2 on slave body.
+[DEBUG] Dcu body attach right_wrist_front_actuator on channel 2 (can_id 7).
+[DEBUG] Attach actuator right_wrist_front_actuator type 2 on slave body.
+[DEBUG] Dcu body attach right_claw_actuator on channel 2 (can_id 8).
+[DEBUG] Attach actuator right_claw_actuator type 3 on slave body.
+[DEBUG] Dcu body attach lumbar_left_actuator on channel 3 (can_id 1).
+[DEBUG] Attach actuator lumbar_left_actuator type 0 on slave body.
+[DEBUG] Dcu body attach lumbar_right_actuator on channel 3 (can_id 2).
+[DEBUG] Attach actuator lumbar_right_actuator type 0 on slave body.
+[DEBUG] EncosSlave waist id 2 created.
+[DEBUG] EncosSlave waist attach lumbar_yaw_actuator to passage 1 (CAN1).
+[DEBUG] Attach actuator lumbar_yaw_actuator type 4 on slave waist.
+[DEBUG] EncosSlave waist attach left_hip_pitch_actuator to passage 2 (CAN1).
+[DEBUG] Attach actuator left_hip_pitch_actuator type 4 on slave waist.
+[DEBUG] EncosSlave waist attach right_hip_pitch_actuator to passage 3 (CAN1).
+[DEBUG] Attach actuator right_hip_pitch_actuator type 4 on slave waist.
+[DEBUG] EncosSlave left_leg id 3 created.
+[WARN] EncosSlave left_leg: passage gap detected (passage 1 empty while 2 is used); idle slot stays dlc==0 and is skipped by the board.
+[DEBUG] EncosSlave left_leg attach left_hip_roll_actuator to passage 2 (CAN1).
+[DEBUG] Attach actuator left_hip_roll_actuator type 4 on slave left_leg.
+[WARN] EncosSlave left_leg: passage gap detected (passage 1 empty while 3 is used); idle slot stays dlc==0 and is skipped by the board.
+[DEBUG] EncosSlave left_leg attach left_hip_yaw_actuator to passage 3 (CAN1).
+[DEBUG] Attach actuator left_hip_yaw_actuator type 4 on slave left_leg.
+[WARN] EncosSlave left_leg: passage gap detected (passage 1 empty while 4 is used); idle slot stays dlc==0 and is skipped by the board.
+[DEBUG] EncosSlave left_leg attach left_knee_pitch_actuator to passage 4 (CAN2).
+[DEBUG] Attach actuator left_knee_pitch_actuator type 4 on slave left_leg.
+[WARN] EncosSlave left_leg: passage gap detected (passage 1 empty while 5 is used); idle slot stays dlc==0 and is skipped by the board.
+[DEBUG] EncosSlave left_leg attach left_ankle_right_actuator to passage 5 (CAN2).
+[DEBUG] Attach actuator left_ankle_right_actuator type 5 on slave left_leg.
+[WARN] EncosSlave left_leg: passage gap detected (passage 1 empty while 6 is used); idle slot stays dlc==0 and is skipped by the board.
+[DEBUG] EncosSlave left_leg attach left_ankle_left_actuator to passage 6 (CAN2).
+[DEBUG] Attach actuator left_ankle_left_actuator type 5 on slave left_leg.
+[DEBUG] EncosSlave right_leg id 4 created.
+[WARN] EncosSlave right_leg: passage gap detected (passage 1 empty while 2 is used); idle slot stays dlc==0 and is skipped by the board.
+[DEBUG] EncosSlave right_leg attach right_hip_roll_actuator to passage 2 (CAN1).
+[DEBUG] Attach actuator right_hip_roll_actuator type 4 on slave right_leg.
+[WARN] EncosSlave right_leg: passage gap detected (passage 1 empty while 3 is used); idle slot stays dlc==0 and is skipped by the board.
+[DEBUG] EncosSlave right_leg attach right_hip_yaw_actuator to passage 3 (CAN1).
+[DEBUG] Attach actuator right_hip_yaw_actuator type 4 on slave right_leg.
+[WARN] EncosSlave right_leg: passage gap detected (passage 1 empty while 4 is used); idle slot stays dlc==0 and is skipped by the board.
+[DEBUG] EncosSlave right_leg attach right_knee_pitch_actuator to passage 4 (CAN2).
+[DEBUG] Attach actuator right_knee_pitch_actuator type 4 on slave right_leg.
+[WARN] EncosSlave right_leg: passage gap detected (passage 1 empty while 5 is used); idle slot stays dlc==0 and is skipped by the board.
+[DEBUG] EncosSlave right_leg attach right_ankle_left_actuator to passage 5 (CAN2).
+[DEBUG] Attach actuator right_ankle_left_actuator type 5 on slave right_leg.
+[WARN] EncosSlave right_leg: passage gap detected (passage 1 empty while 6 is used); idle slot stays dlc==0 and is skipped by the board.
+[DEBUG] EncosSlave right_leg attach right_ankle_right_actuator to passage 6 (CAN2).
+[DEBUG] Attach actuator right_ankle_right_actuator type 5 on slave right_leg.
+[DEBUG] EthercatManager ifname: enp2s0, cycle_time: 1000000, enable_dc: 1
+[INFO] EtherCAT init on enp2s0 succeeded.
+[INFO] 4 slaves found and configured
+[INFO] ---- Slave AL status [after ec_config_init] ----
+[INFO]   slave[1] 'EasyCAT-AX58100' state=0x01(INIT) ALstatuscode=0x0000 (No error)
+[INFO]   slave[2] 'SSC-Device' state=0x01(INIT) ALstatuscode=0x0000 (No error)
+[INFO]   slave[3] 'SSC-Device' state=0x01(INIT) ALstatuscode=0x0000 (No error)
+[INFO]   slave[4] 'SSC-Device' state=0x01(INIT) ALstatuscode=0x0000 (No error)
+[DEBUG] All 4 registered slaves matched, Enter Pre-OP state
+[DEBUG] Dcu body 1, state change: NONE -> PRE_OP
+[DEBUG] EncosSlave left_leg 3, state change: NONE -> PRE_OP
+[DEBUG] EncosSlave waist 2, state change: NONE -> PRE_OP
+[DEBUG] EncosSlave right_leg 4, state change: NONE -> PRE_OP
+[INFO] ---- Slave AL status [all slaves in PRE_OP] ----
+[INFO]   slave[1] 'EasyCAT-AX58100' state=0x02(PRE_OP) ALstatuscode=0x0000 (No error)
+[INFO]   slave[2] 'SSC-Device' state=0x02(PRE_OP) ALstatuscode=0x0000 (No error)
+[INFO]   slave[3] 'SSC-Device' state=0x02(PRE_OP) ALstatuscode=0x0000 (No error)
+[INFO]   slave[4] 'SSC-Device' state=0x02(PRE_OP) ALstatuscode=0x0000 (No error)
+[rt_verify] 期望: ecat_io_loop prio=90 cpu=4 | rl_control_pub prio=80 cpu=6
+[rt_verify] 轮询等待目标线程就绪（最多 15s）...
+[INFO] node[1] 'body' registered as N5xyber3DcuE -> bus: name='EasyCAT-AX58100' vendor=0x00000001 product=0x00058100 Obytes=240 Ibytes=240
+[INFO] node[3] 'left_leg' registered as N5xyber10EncosSlaveE -> bus: name='SSC-Device' vendor=0x00000009 product=0x26483052 Obytes=86 Ibytes=92
+[INFO] EncosSlave left_leg PDO larger than struct: send 86 (use 86), recv 92 (use 86). Surplus bytes ignored.
+[INFO] node[2] 'waist' registered as N5xyber10EncosSlaveE -> bus: name='SSC-Device' vendor=0x00000009 product=0x26483052 Obytes=86 Ibytes=92
+[INFO] EncosSlave waist PDO larger than struct: send 86 (use 86), recv 92 (use 86). Surplus bytes ignored.
+[INFO] node[4] 'right_leg' registered as N5xyber10EncosSlaveE -> bus: name='SSC-Device' vendor=0x00000009 product=0x26483052 Obytes=86 Ibytes=92
+[INFO] EncosSlave right_leg PDO larger than struct: send 86 (use 86), recv 92 (use 86). Surplus bytes ignored.
+[INFO] Slaves mapped, Process Data IO size: 1014, expected_wkc 12
+[INFO] EtherCAT DC clock enabled.
+[DEBUG] transfer all slaves to SAFE_OP.
+[DEBUG] Dcu body 1, state change: PRE_OP -> SAFE_OP
+[DEBUG] EncosSlave left_leg 3, state change: PRE_OP -> SAFE_OP
+[DEBUG] EncosSlave waist 2, state change: PRE_OP -> SAFE_OP
+[DEBUG] EncosSlave right_leg 4, state change: PRE_OP -> SAFE_OP
+[INFO] ---- Slave AL status [all slaves in SAFE_OP] ----
+[INFO]   slave[1] 'EasyCAT-AX58100' state=0x04(SAFE_OP) ALstatuscode=0x0000 (No error)
+[INFO]   slave[2] 'SSC-Device' state=0x04(SAFE_OP) ALstatuscode=0x0000 (No error)
+[INFO]   slave[3] 'SSC-Device' state=0x04(SAFE_OP) ALstatuscode=0x0000 (No error)
+[INFO]   slave[4] 'SSC-Device' state=0x04(SAFE_OP) ALstatuscode=0x0000 (No error)
+[DEBUG] Request operational state for all slaves
+[INFO] Operational state reached for all slaves.
+[DEBUG] Dcu body 1, state change: SAFE_OP -> OP
+[DEBUG] EncosSlave left_leg 3, state change: SAFE_OP -> OP
+[DEBUG] EncosSlave waist 2, state change: SAFE_OP -> OP
+[DEBUG] EncosSlave right_leg 4, state change: SAFE_OP -> OP
+[INFO] ---- Slave AL status [all slaves OPERATIONAL] ----
+[INFO]   slave[1] 'EasyCAT-AX58100' state=0x08(OPERATIONAL) ALstatuscode=0x0000 (No error)
+[INFO]   slave[2] 'SSC-Device' state=0x08(OPERATIONAL) ALstatuscode=0x0000 (No error)
+[INFO]   slave[3] 'SSC-Device' state=0x08(OPERATIONAL) ALstatuscode=0x0000 (No error)
+[INFO]   slave[4] 'SSC-Device' state=0x08(OPERATIONAL) ALstatuscode=0x0000 (No error)
+[DEBUG] Workloop is running now...
+[DEBUG] Thread ecat_io_loop set priority: 90 
+[DEBUG] ErrorHandler is running now...
+[DEBUG] Thread ecat_io_loop bind cpu core: 4
+[DEBUG] EthercatManager is running now.
+[INFO] XyberController start successfully.
+[DEBUG] Encos actuator left_hip_pitch_actuator enable success.
+[DEBUG] Encos actuator left_hip_roll_actuator enable success.
+[DEBUG] Encos actuator left_hip_yaw_actuator enable success.
+[DEBUG] Encos actuator left_knee_pitch_actuator enable success.
+[DEBUG] Encos actuator left_ankle_left_actuator enable success.
+[DEBUG] Encos actuator left_ankle_right_actuator enable success.
+[DEBUG] Encos actuator right_hip_pitch_actuator enable success.
+[DEBUG] Encos actuator right_hip_roll_actuator enable success.
+[DEBUG] Encos actuator right_hip_yaw_actuator enable success.
+[DEBUG] Encos actuator right_knee_pitch_actuator enable success.
+[DEBUG] Encos actuator right_ankle_left_actuator enable success.
+[DEBUG] Encos actuator right_ankle_right_actuator enable success.
+[DEBUG] Actuator lumbar_left_actuator 1 enable success.
+[DEBUG] Actuator lumbar_right_actuator 2 enable success.
+[DEBUG] Encos actuator lumbar_yaw_actuator enable success.
+[DEBUG] Actuator left_shoulder_pitch_actuator 1 enable success.
+[DEBUG] Actuator left_shoulder_roll_actuator 2 enable success.
+[DEBUG] Actuator left_shoulder_yaw_actuator 3 enable success.
+[DEBUG] Actuator left_elbow_pitch_actuator 4 enable success.
+[DEBUG] Actuator left_elbow_yaw_actuator 5 enable success.
+[DEBUG] Actuator right_shoulder_pitch_actuator 1 enable success.
+[DEBUG] Actuator right_shoulder_roll_actuator 2 enable success.
+[DEBUG] Actuator right_shoulder_yaw_actuator 3 enable success.
+[DEBUG] Actuator right_elbow_pitch_actuator 4 enable success.
+[DEBUG] Actuator right_elbow_yaw_actuator 5 enable success.
+[2026-11-26 17:28:08.904279][Debug][46123][DcuDriverModule][/home/robot/F1-ENCOS-GITHUB/src/module/dcu_driver_module/src/dcu_driver_module.cc:148 @InitDcu]Slave body imu enabled.
+[WARN] wkc < expected_wkc , wkc: -1, expected_wkc: 12
+[INFO] ---- Slave AL status [wkc error check] ----
+[INFO]   slave[1] 'EasyCAT-AX58100' state=0x08(OPERATIONAL) ALstatuscode=0x0000 (No error)
+[INFO]   slave[2] 'SSC-Device' state=0x08(OPERATIONAL) ALstatuscode=0x0000 (No error)
+[INFO]   slave[3] 'SSC-Device' state=0x08(OPERATIONAL) ALstatuscode=0x0000 (No error)
+[INFO]   slave[4] 'SSC-Device' state=0x08(OPERATIONAL) ALstatuscode=0x0000 (No error)
+[INFO] OK : all slaves resumed OPERATIONAL.
+[2026-11-26 17:28:13.123832][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:241 @RegisterPublishType]ros2 backend register publish type for topic '/imu/data' success.
+[2026-11-26 17:28:13.124254][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:241 @RegisterPublishType]ros2 backend register publish type for topic '/joint_states' success.
+[2026-11-26 17:28:13.125096][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:241 @RegisterPublishType]ros2 backend register publish type for topic '/actuator_cmd' success.
+[2026-11-26 17:28:13.125310][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:241 @RegisterPublishType]ros2 backend register publish type for topic '/actuator_states' success.
+[2026-11-26 17:28:13.125537][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:376 @Subscribe]subscribe topic '/joint_cmd' success.
+[2026-11-26 17:28:13.125554][Info][46123][DcuDriverModule][/home/robot/F1-ENCOS-GITHUB/src/module/dcu_driver_module/src/dcu_driver_module.cc:57 @Initialize]Init succeeded.
+Opened joystick: Logitech Gamepad F710.  deadzone: 0.05
+[2026-11-26 17:28:13.361787][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:241 @RegisterPublishType]ros2 backend register publish type for topic '/idle_mode' success.
+[2026-11-26 17:28:13.362046][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:241 @RegisterPublishType]ros2 backend register publish type for topic '/zero_mode' success.
+[2026-11-26 17:28:13.362251][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:241 @RegisterPublishType]ros2 backend register publish type for topic '/stand_mode' success.
+[2026-11-26 17:28:13.362447][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:241 @RegisterPublishType]ros2 backend register publish type for topic '/walk_mode' success.
+[2026-11-26 17:28:13.362638][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:241 @RegisterPublishType]ros2 backend register publish type for topic '/walk_mode2' success.
+[2026-11-26 17:28:13.362830][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:241 @RegisterPublishType]ros2 backend register publish type for topic '/keep_mode' success.
+[2026-11-26 17:28:13.363021][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:241 @RegisterPublishType]ros2 backend register publish type for topic '/plan_mode' success.
+[2026-11-26 17:28:13.363482][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:241 @RegisterPublishType]ros2 backend register publish type for topic '/cmd_vel' success.
+[2026-11-26 17:28:13.363688][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:241 @RegisterPublishType]ros2 backend register publish type for topic '/cmd_vel_limiter' success.
+[2026-11-26 17:28:13.363816][Info][46123][JoyStickModule][/home/robot/F1-ENCOS-GITHUB/src/module/joy_stick_module/src/joy_stick_module.cc:75 @Initialize]Init succeeded.
+[2026-11-26 17:28:13.368432][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:376 @Subscribe]subscribe topic '/idle_mode' success.
+[2026-11-26 17:28:13.368678][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:376 @Subscribe]subscribe topic '/keep_mode' success.
+[2026-11-26 17:28:13.368899][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:376 @Subscribe]subscribe topic '/zero_mode' success.
+[2026-11-26 17:28:13.369112][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:376 @Subscribe]subscribe topic '/stand_mode' success.
+[2026-11-26 17:28:13.369321][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:376 @Subscribe]subscribe topic '/walk_mode' success.
+[2026-11-26 17:28:13.369530][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:376 @Subscribe]subscribe topic '/walk_mode2' success.
+[2026-11-26 17:28:13.369731][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:376 @Subscribe]subscribe topic '/plan_mode' success.
+[2026-11-26 17:28:13.418181][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:376 @Subscribe]subscribe topic '/cmd_vel_limiter' success.
+[2026-11-26 17:28:13.418475][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:376 @Subscribe]subscribe topic '/imu/data' success.
+[2026-11-26 17:28:13.418739][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:376 @Subscribe]subscribe topic '/joint_states' success.
+[2026-11-26 17:28:13.419047][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/plugins/ros2_plugin/ros2_channel_backend.cc:241 @RegisterPublishType]ros2 backend register publish type for topic '/joint_cmd' success.
+[2026-11-26 17:28:13.419380][Info][46123][ControlModule][/home/robot/F1-ENCOS-GITHUB/src/module/control_module/src/control_module.cc:139 @Initialize]Init succeeded.
+[2026-11-26 17:28:13.419494][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/module/module_manager.cc:217 @Initialize]Module manager init complete
+[2026-11-26 17:28:13.421220][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/aimrt_core.cc:141 @StartImpl]Gen initialization report:
+
+----------------------- AimRT Initialization Report Begin ----------------------
+
+[1]. Base Info
++-----------------+---------------------------------------------------+
+| Version         | 1.7.0                                             |
+| Cfg File Path   | /home/robot/F1-ENCOS-GITHUB/build/cfg/x1_cfg.yaml |
+| Executable Path | /home/robot/F1-ENCOS-GITHUB/build/aimrt_main      |
+| Process PID     | 46123                                             |
++-----------------+---------------------------------------------------+
+
+
+[2]. AimRT Core Option
+configurator:
+  temp_cfg_path: ./cfg/tmp
+plugin:
+  plugins:
+    - name: ros2_plugin
+      path: /home/robot/F1-ENCOS-GITHUB/build/libaimrt_ros2_plugin.so
+      options:
+        node_name: x1_rl_ctrl_node
+        executor_type: MultiThreaded
+        executor_thread_num: 4
+        executor_name: ros2_executor
+        executor_sched_policy: ""
+        executor_bind_cpus:
+          []
+        auto_initialize_logging: true
+main_thread:
+  name: aimrt_main
+  thread_sched_policy: ""
+  thread_bind_cpu:
+    []
+guard_thread:
+  name: aimrt_guard
+  thread_sched_policy: ""
+  thread_bind_cpu:
+    []
+  queue_threshold: 10000
+  threshold_alarm_interval_ms: 1000
+executor:
+  executors:
+    - name: rl_control_pub_thread
+      type: simple_thread
+      options:
+        thread_sched_policy: ""
+        thread_bind_cpu:
+          []
+        queue_threshold: 10000
+        threshold_alarm_interval_ms: 1000
+    - name: joy_stick_pub_thread
+      type: simple_thread
+      options:
+        thread_sched_policy: ""
+        thread_bind_cpu:
+          []
+        queue_threshold: 10000
+        threshold_alarm_interval_ms: 1000
+log:
+  core_lvl: Info
+  default_module_lvl: Info
+  enable_crash_log: false
+  backends:
+    - type: console
+      options:
+        color: true
+        module_filter: (.*)
+        pattern: ""
+    - type: rotate_file
+      options:
+        path: ./log
+        filename: x1_rl_ctrl.log
+        max_file_size_m: 4
+        max_file_num: 10
+        module_filter: (.*)
+        pattern: ""
+        enable_sync: false
+        sync_interval_ms: 30000
+        sync_executor_name: ""
+        suffix_with_timestamp: true
+allocator: ~
+rpc:
+  backends:
+    - type: local
+      options:
+        timeout_executor: ""
+    - type: ros2
+      options:
+        timeout_executor: ""
+        clients_options: ~
+        servers_options: ~
+  clients_options:
+    - func_name: (.*)
+      enable_backends:
+        - local
+      enable_filters:
+        []
+  servers_options:
+    - func_name: (.*)
+      enable_backends:
+        - local
+        - ros2
+      enable_filters:
+        []
+channel:
+  backends:
+    - type: local
+      options:
+        subscriber_use_inline_executor: true
+    - type: ros2
+      options:
+        pub_topics_options: ~
+        sub_topics_options: ~
+  pub_topics_options:
+    - topic_name: (.*)
+      enable_backends:
+        - local
+        - ros2
+      enable_filters:
+        []
+  sub_topics_options:
+    - topic_name: (.*)
+      enable_backends:
+        - local
+        - ros2
+      enable_filters:
+        []
+parameter: ~
+module:
+  pkgs:
+    - path: /home/robot/F1-ENCOS-GITHUB/build/libpkg1.so
+      disable_modules:
+        []
+      enable_modules:
+        - JoyStickModule
+        - ControlModule
+        - DcuDriverModule
+  modules:
+    - name: JoyStickModule
+      enable: true
+      log_lvl: Info
+      cfg_file_path: ./cfg/joy_stick_module/joy_x1.yaml
+    - name: ControlModule
+      enable: true
+      log_lvl: Info
+      cfg_file_path: ./cfg/control_module/rl_x1.yaml
+    - name: DcuDriverModule
+      enable: true
+      log_lvl: Debug
+      cfg_file_path: ./cfg/dcu_driver_module/dcu_x1.yaml
+
+[3]. Plugin List
++-------------+-----------------------------------------------------------+
+| name        | path                                                      |
++-------------+-----------------------------------------------------------+
+| ros2_plugin | /home/robot/F1-ENCOS-GITHUB/build/libaimrt_ros2_plugin.so |
++-------------+-----------------------------------------------------------+
+
+
+[4]. Executor Type List
+[ time_wheel , simple_thread , tbb_thread , asio_strand , asio_thread ]
+
+[5]. Executor List
++-----------------------+---------------+-------------+-----------------------+
+| name                  | type          | thread safe | support time schedule |
++-----------------------+---------------+-------------+-----------------------+
+| rl_control_pub_thread | simple_thread | Y           | N                     |
+| joy_stick_pub_thread  | simple_thread | Y           | N                     |
++-----------------------+---------------+-------------+-----------------------+
+
+
+[6]. Log Backend List
+[ console , rotate_file ]
+
+[7]. Rpc Backend List
+[ ros2 , local ]
+
+[8]. Rpc Client Filter List
+[ debug_log ]
+
+[9]. Rpc Server Filter List
+[ debug_log ]
+
+[10]. Rpc Client Info
++------+--------+----------+---------+
+| func | module | backends | filters |
++------+--------+----------+---------+
++------+--------+----------+---------+
+
+
+[11]. Rpc Server Info
++------+--------+----------+---------+
+| func | module | backends | filters |
++------+--------+----------+---------+
++------+--------+----------+---------+
+
+
+[12]. Ros2 Rpc Backend Server Info
++-----------+----------------+
+| func name | ros2 func name |
++-----------+----------------+
++-----------+----------------+
+
+
+[13]. Ros2 Rpc Backend Client Info
++-----------+----------------+
+| func name | ros2 func name |
++-----------+----------------+
++-----------+----------------+
+
+
+[14]. Channel Backend List
+[ ros2 , local ]
+
+[15]. Channel Pub Filter List
+[ debug_log ]
+
+[16]. Channel Sub Filter List
+[ debug_log ]
+
+[17]. Channel Pub Topic Info
++------------------+-------------------------------------+-----------------+------------+---------+
+| topic            | msg type                            | module          | backends   | filters |
++------------------+-------------------------------------+-----------------+------------+---------+
+| /actuator_cmd    | ros2:my_ros2_proto/msg/JointCommand | DcuDriverModule | local,ros2 |         |
+| /actuator_states | ros2:sensor_msgs/msg/JointState     | DcuDriverModule | local,ros2 |         |
+| /idle_mode       | ros2:std_msgs/msg/Float32           | JoyStickModule  | local,ros2 |         |
+| /imu/data        | ros2:sensor_msgs/msg/Imu            | DcuDriverModule | local,ros2 |         |
+| /plan_mode       | ros2:std_msgs/msg/Float32           | JoyStickModule  | local,ros2 |         |
+| /stand_mode      | ros2:std_msgs/msg/Float32           | JoyStickModule  | local,ros2 |         |
+| /joint_cmd       | ros2:my_ros2_proto/msg/JointCommand | ControlModule   | local,ros2 |         |
+| /joint_states    | ros2:sensor_msgs/msg/JointState     | DcuDriverModule | local,ros2 |         |
+| /walk_mode2      | ros2:std_msgs/msg/Float32           | JoyStickModule  | local,ros2 |         |
+| /cmd_vel_limiter | ros2:geometry_msgs/msg/Twist        | JoyStickModule  | local,ros2 |         |
+| /walk_mode       | ros2:std_msgs/msg/Float32           | JoyStickModule  | local,ros2 |         |
+| /keep_mode       | ros2:std_msgs/msg/Float32           | JoyStickModule  | local,ros2 |         |
+| /zero_mode       | ros2:std_msgs/msg/Float32           | JoyStickModule  | local,ros2 |         |
+| /cmd_vel         | ros2:geometry_msgs/msg/Twist        | JoyStickModule  | local,ros2 |         |
++------------------+-------------------------------------+-----------------+------------+---------+
+
+
+[18]. Channel Sub Topic Info
++------------------+-------------------------------------+-----------------+------------+---------+
+| topic            | msg type                            | module          | backends   | filters |
++------------------+-------------------------------------+-----------------+------------+---------+
+| /joint_states    | ros2:sensor_msgs/msg/JointState     | ControlModule   | local,ros2 |         |
+| /imu/data        | ros2:sensor_msgs/msg/Imu            | ControlModule   | local,ros2 |         |
+| /walk_mode       | ros2:std_msgs/msg/Float32           | ControlModule   | local,ros2 |         |
+| /cmd_vel_limiter | ros2:geometry_msgs/msg/Twist        | ControlModule   | local,ros2 |         |
+| /walk_mode2      | ros2:std_msgs/msg/Float32           | ControlModule   | local,ros2 |         |
+| /stand_mode      | ros2:std_msgs/msg/Float32           | ControlModule   | local,ros2 |         |
+| /plan_mode       | ros2:std_msgs/msg/Float32           | ControlModule   | local,ros2 |         |
+| /zero_mode       | ros2:std_msgs/msg/Float32           | ControlModule   | local,ros2 |         |
+| /keep_mode       | ros2:std_msgs/msg/Float32           | ControlModule   | local,ros2 |         |
+| /idle_mode       | ros2:std_msgs/msg/Float32           | ControlModule   | local,ros2 |         |
+| /joint_cmd       | ros2:my_ros2_proto/msg/JointCommand | DcuDriverModule | local,ros2 |         |
++------------------+-------------------------------------+-----------------+------------+---------+
+
+
+[19]. Module Info List
++-----------------+----------------------------------------------+---------+
+| name            | pkg                                          | version |
++-----------------+----------------------------------------------+---------+
+| DcuDriverModule | /home/robot/F1-ENCOS-GITHUB/build/libpkg1.so | 0.0.0.0 |
+| JoyStickModule  | /home/robot/F1-ENCOS-GITHUB/build/libpkg1.so | 0.0.0.0 |
+| ControlModule   | /home/robot/F1-ENCOS-GITHUB/build/libpkg1.so | 0.0.0.0 |
++-----------------+----------------------------------------------+---------+
+
+
+
+----------------------- AimRT Initialization Report End ------------------------
+
+
+[2026-11-26 17:28:13.421250][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/configurator/configurator_manager.cc:95 @Start]Configurator manager start completed.
+[2026-11-26 17:28:13.421257][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/plugin/plugin_manager.cc:143 @Start]Plugin manager start completed.
+[2026-11-26 17:28:13.421263][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/executor/executor_manager.cc:114 @Start]Executor manager start completed.
+[DEBUG] Thread rl_control_pub set priority: 80 
+[2026-11-26 17:28:13.421268][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/logger/logger_manager.cc:129 @Start]Logger manager start completed.
+[2026-11-26 17:28:13.421272][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/allocator/allocator_manager.cc:45 @Start]Allocator manager start completed.
+[2026-11-26 17:28:13.421278][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/rpc/rpc_manager.cc:185 @Start]Rpc manager start completed.
+[2026-11-26 17:28:13.421287][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/channel/channel_manager.cc:187 @Start]Channel manager start completed.
+[2026-11-26 17:28:13.421292][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/parameter/parameter_manager.cc:45 @Start]Parameter manager start completed.
+[2026-11-26 17:28:13.421412][Info][46123][JoyStickModule][/home/robot/F1-ENCOS-GITHUB/src/module/joy_stick_module/src/joy_stick_module.cc:86 @Start]Started succeeded.
+[2026-11-26 17:28:13.421424][Info][46123][ControlModule][/home/robot/F1-ENCOS-GITHUB/src/module/control_module/src/control_module.cc:144 @Start]thread safe [true]
+[2026-11-26 17:28:13.421435][Info][46123][ControlModule][/home/robot/F1-ENCOS-GITHUB/src/module/control_module/src/control_module.cc:147 @Start]Started succeeded.
+[DEBUG] Thread rl_control_pub bind cpu core: 6
+[2026-11-26 17:28:13.421441][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/module/module_manager.cc:239 @Start]Module manager start completed.
+[2026-11-26 17:28:13.421444][Info][46140][ControlModule][/home/robot/F1-ENCOS-GITHUB/src/module/control_module/src/control_module.cc:159 @MainLoop]Start MainLoop.
+[2026-11-26 17:28:13.421588][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/aimrt_core.cc:251 @Start]AimRT startup completed, will wait for shutdown.
+[rt_verify] 当前线程表：
+    TID COMMAND         CLS RTPRIO PSR
+  46123 aimrt_main       TS      -  16
+  46129 aimrt_main       TS      -   3
+  46130 aimrt_main       TS      -   0
+  46131 aimrt_main       TS      -  10
+  46132 aimrt_main       TS      -   0
+  46133 aimrt_main       TS      -  10
+  46134 aimrt_main       TS      -   0
+  46135 aimrt_main       TS      -   3
+  46136 aimrt_main       TS      -   3
+  46137 aimrt_main       TS      -   2
+  46138 aimrt_main       TS      -   0
+  46139 aimrt_guard      TS      -   2
+  46140 rl_control_pub   FF     80   6
+  46141 joy_stic..hread  TS      -   8
+  46155 ecat_io_loop     FF     90   4
+  46156 ecat_er_loop     TS      -  16
+  46178 aimrt_main       TS      -  19
+  46179 aimrt_main       TS      -   8
+  46180 ros2_executor    TS      -  14
+  46181 ros2_executor    TS      -  13
+  46182 ros2_executor    TS      -   0
+  46183 ros2_executor    TS      -  15
+  PASS ecat_io_loop: tid=46155 cls=FF rtprio=90 psr=4
+    chrt:      pid 46155's current scheduling policy: SCHED_FIFO pid 46155's current scheduling priority: 90 
+    affinity:  pid 46155's current affinity list: 4
+  PASS rl_control_pub: tid=46140 cls=FF rtprio=80 psr=6
+    chrt:      pid 46140's current scheduling policy: SCHED_FIFO pid 46140's current scheduling priority: 80 
+    affinity:  pid 46140's current affinity list: 6
+[rt_verify] 全部通过
+  ✓ RT 验证通过
+[run_main] aimrt_main 运行中，Ctrl+C 或 kill -TERM 46123 终止
+[WARN] wkc < expected_wkc , wkc: 3, expected_wkc: 12
+[INFO] ---- Slave AL status [wkc error check] ----
+[INFO]   slave[1] 'EasyCAT-AX58100' state=0x08(OPERATIONAL) ALstatuscode=0x0000 (No error)
+[INFO]   slave[2] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error)
+[INFO]   slave[3] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error)
+[INFO]   slave[4] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error)
+[WARN] WARN : node left_leg (3) re-check state. current state: 0x0000
+[ERROR] ERROR : node left_leg (3) lost. current state: 0x0000
+[ERROR] WARN : node left_leg (3) lost. current state: 0x0000
+[DEBUG] EncosSlave left_leg 3, state change: OP -> NONE
+[WARN] WARN : node waist (2) re-check state. current state: 0x0000
+[ERROR] ERROR : node waist (2) lost. current state: 0x0000
+[ERROR] WARN : node waist (2) lost. current state: 0x0000
+[DEBUG] EncosSlave waist 2, state change: OP -> NONE
+[WARN] WARN : node right_leg (4) re-check state. current state: 0x0000
+[ERROR] ERROR : node right_leg (4) lost. current state: 0x0000
+[ERROR] WARN : node right_leg (4) lost. current state: 0x0000
+[DEBUG] EncosSlave right_leg 4, state change: OP -> NONE
+[WARN] wkc < expected_wkc , wkc: 3, expected_wkc: 12
+[INFO] ---- Slave AL status [wkc error check] ----
+[INFO]   slave[1] 'EasyCAT-AX58100' state=0x08(OPERATIONAL) ALstatuscode=0x0000 (No error)
+[INFO]   slave[2] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[INFO]   slave[3] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[INFO]   slave[4] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[ERROR] WARN : node left_leg (3) lost. current state: 0x0000
+[ERROR] WARN : node waist (2) lost. current state: 0x0000
+[ERROR] WARN : node right_leg (4) lost. current state: 0x0000
+[WARN] wkc < expected_wkc , wkc: 3, expected_wkc: 12
+[INFO] ---- Slave AL status [wkc error check] ----
+[INFO]   slave[1] 'EasyCAT-AX58100' state=0x08(OPERATIONAL) ALstatuscode=0x0000 (No error)
+[INFO]   slave[2] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[INFO]   slave[3] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[INFO]   slave[4] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[ERROR] WARN : node left_leg (3) lost. current state: 0x0000
+[ERROR] WARN : node waist (2) lost. current state: 0x0000
+[ERROR] WARN : node right_leg (4) lost. current state: 0x0000
+[WARN] wkc < expected_wkc , wkc: 3, expected_wkc: 12
+[INFO] ---- Slave AL status [wkc error check] ----
+[INFO]   slave[1] 'EasyCAT-AX58100' state=0x08(OPERATIONAL) ALstatuscode=0x0000 (No error)
+[INFO]   slave[2] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[INFO]   slave[3] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[INFO]   slave[4] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[ERROR] WARN : node left_leg (3) lost. current state: 0x0000
+[ERROR] WARN : node waist (2) lost. current state: 0x0000
+[ERROR] WARN : node right_leg (4) lost. current state: 0x0000
+[WARN] wkc < expected_wkc , wkc: 3, expected_wkc: 12
+[INFO] ---- Slave AL status [wkc error check] ----
+[INFO]   slave[1] 'EasyCAT-AX58100' state=0x08(OPERATIONAL) ALstatuscode=0x0000 (No error)
+[INFO]   slave[2] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[INFO]   slave[3] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[INFO]   slave[4] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[ERROR] WARN : node left_leg (3) lost. current state: 0x0000
+[ERROR] WARN : node waist (2) lost. current state: 0x0000
+[ERROR] WARN : node right_leg (4) lost. current state: 0x0000
+[WARN] wkc < expected_wkc , wkc: 3, expected_wkc: 12
+[INFO] ---- Slave AL status [wkc error check] ----
+[INFO]   slave[1] 'EasyCAT-AX58100' state=0x08(OPERATIONAL) ALstatuscode=0x0000 (No error)
+[INFO]   slave[2] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[INFO]   slave[3] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[INFO]   slave[4] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[ERROR] WARN : node left_leg (3) lost. current state: 0x0000
+[ERROR] WARN : node waist (2) lost. current state: 0x0000
+[ERROR] WARN : node right_leg (4) lost. current state: 0x0000
+[WARN] wkc < expected_wkc , wkc: 3, expected_wkc: 12
+[INFO] ---- Slave AL status [wkc error check] ----
+[INFO]   slave[1] 'EasyCAT-AX58100' state=0x08(OPERATIONAL) ALstatuscode=0x0000 (No error)
+[INFO]   slave[2] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[INFO]   slave[3] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[INFO]   slave[4] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[ERROR] WARN : node left_leg (3) lost. current state: 0x0000
+[ERROR] WARN : node waist (2) lost. current state: 0x0000
+[ERROR] WARN : node right_leg (4) lost. current state: 0x0000
+[WARN] wkc < expected_wkc , wkc: 3, expected_wkc: 12
+[INFO] ---- Slave AL status [wkc error check] ----
+[INFO]   slave[1] 'EasyCAT-AX58100' state=0x08(OPERATIONAL) ALstatuscode=0x0000 (No error)
+[INFO]   slave[2] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[INFO]   slave[3] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[INFO]   slave[4] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[ERROR] WARN : node left_leg (3) lost. current state: 0x0000
+[ERROR] WARN : node waist (2) lost. current state: 0x0000
+[ERROR] WARN : node right_leg (4) lost. current state: 0x0000
+[WARN] wkc < expected_wkc , wkc: 3, expected_wkc: 12
+[INFO] ---- Slave AL status [wkc error check] ----
+[INFO]   slave[1] 'EasyCAT-AX58100' state=0x08(OPERATIONAL) ALstatuscode=0x0000 (No error)
+[INFO]   slave[2] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[INFO]   slave[3] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[INFO]   slave[4] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[ERROR] WARN : node left_leg (3) lost. current state: 0x0000
+[ERROR] WARN : node waist (2) lost. current state: 0x0000
+[ERROR] WARN : node right_leg (4) lost. current state: 0x0000
+[WARN] wkc < expected_wkc , wkc: 3, expected_wkc: 12
+[INFO] ---- Slave AL status [wkc error check] ----
+[INFO]   slave[1] 'EasyCAT-AX58100' state=0x08(OPERATIONAL) ALstatuscode=0x0000 (No error)
+[INFO]   slave[2] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[INFO]   slave[3] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[INFO]   slave[4] 'SSC-Device' state=0x00(NONE) ALstatuscode=0x0000 (No error) [LOST]
+[ERROR] WARN : node left_leg (3) lost. current state: 0x0000
+[ERROR] WARN : node waist (2) lost. current state: 0x0000
+[ERROR] WARN : node right_leg (4) lost. current state: 0x0000
+[ERROR] Ecat link lost.
+^C[2026-11-26 17:28:41.216716][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/aimrt_core.cc:277 @Shutdown]Received shutdown signal.
+[INFO] [1795685321.216766853] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[2026-11-26 17:28:41.216762][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/aimrt_core.cc:195 @ShutdownImpl]AimRT start shutdown.
+[2026-11-26 17:28:41.216772][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/module/module_manager.cc:246 @Shutdown]Module manager shutdown.
+[run_main] 收到终止信号，向 aimrt_main(46123) 转发 SIGTERM（给 Shutdown 下使能电机的机会）
+[INFO] [1795685321.217046656] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[2026-11-26 17:28:41.217689][Info][46140][ControlModule][/home/robot/F1-ENCOS-GITHUB/src/module/control_module/src/control_module.cc:196 @MainLoop]Exit MainLoop.
+[2026-11-26 17:28:41.218442][Info][46123][JoyStickModule][/home/robot/F1-ENCOS-GITHUB/src/module/joy_stick_module/src/joy_stick_module.cc:94 @Shutdown]Shutdown succeeded.
+[DEBUG] EthercatManager is stopped.
+[INFO] XyberController stop successfully.
+[2026-11-26 17:28:42.420394][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/parameter/parameter_manager.cc:52 @Shutdown]Parameter manager shutdown.
+[2026-11-26 17:28:42.420430][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/channel/channel_manager.cc:194 @Shutdown]Channel manager shutdown.
+[2026-11-26 17:28:42.421445][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/rpc/rpc_manager.cc:192 @Shutdown]Rpc manager Shutdown.
+[2026-11-26 17:28:42.421470][Info][46123][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/allocator/allocator_manager.cc:52 @Shutdown]Allocator manager shutdown.
+[2026-11-26 17:28:42.621535][Info][46123][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/logger/logger_manager.cc:136 @Shutdown]Logger manager shutdown.
+[2026-11-26 17:28:42.621563][Info][46123][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/executor/executor_manager.cc:121 @Shutdown]Executor manager shutdown.
+[2026-11-26 17:28:42.621767][Info][46123][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/executor/guard_thread_executor.cc:140 @Shutdown]Guard thread executor shutdown.
+[2026-11-26 17:28:42.621773][Info][46123][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/executor/main_thread_executor.cc:76 @Shutdown]Main thread executor shutdown.
+[2026-11-26 17:28:42.621778][Info][46123][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/plugin/plugin_manager.cc:150 @Shutdown]Plugin manager shutdown.
+[2026-11-26 17:28:42.622887][Info][46123][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/configurator/configurator_manager.cc:102 @Shutdown]Configurator manager shutdown.
+AimRT exit.
+[run_main] aimrt_main 退出，code=0
+robot@robot:~/F1-ENCOS-GITHUB/build$

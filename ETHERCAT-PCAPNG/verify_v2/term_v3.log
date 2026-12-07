@@ -1,0 +1,127 @@
+AimRT start, version: 1.7.0
+[2026-11-27 19:29:54.623982][Info][6484][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/configurator/configurator_manager.cc:57 @Initialize]Cfg file path: /home/robot/F1-ENCOS-GITHUB/build/cfg/x1_cfg.yaml
+[2026-11-27 19:29:54.624803][Info][6484][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/configurator/configurator_manager.cc:87 @Initialize]Configurator manager init complete
+[2026-11-27 19:29:54.672090][Trace][6484][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/plugin/plugin_manager.cc:121 @Initialize]Load plugin 'ros2_plugin' succeeded.
+[2026-11-27 19:29:54.672241][Info][6484][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/plugin/plugin_manager.cc:135 @Initialize]Plugin manager init complete
+[2026-11-27 19:29:54.672323][Info][6484][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/executor/main_thread_executor.cc:63 @Initialize]Main thread executor init complete
+[2026-11-27 19:29:54.672433][Info][6484][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/executor/guard_thread_executor.cc:117 @Initialize]Guard thread executor init complete
+[2026-11-27 19:29:54.672545][Trace][6484][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/executor/executor_manager.cc:91 @Initialize]Gen executor 'rl_control_pub_thread' success.
+[2026-11-27 19:29:54.672631][Trace][6484][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/executor/executor_manager.cc:91 @Initialize]Gen executor 'joy_stick_pub_thread' success.
+[2026-11-27 19:29:54.672686][Info][6484][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/executor/executor_manager.cc:102 @Initialize]Executor manager init complete
+[2026-11-27 19:29:54.673057][Info][6484][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/logger/logger_manager.cc:117 @Initialize]Logger manager init complete
+[0;32m[2026-11-27 19:29:54.673086][Info][6484][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/aimrt_core.cc:47 @PrintStartupInfo]
+  ╔═══════════════════════════════════════════════════════════╗
+  ║                                                           ║
+  ║           █████╗ ██╗███╗   ███╗██████╗ ████████╗          ║
+  ║          ██╔══██╗██║████╗ ████║██╔══██╗╚══██╔══╝          ║
+  ║          ███████║██║██╔████╔██║██████╔╝   ██║             ║
+  ║          ██╔══██║██║██║╚██╔╝██║██╔══██╗   ██║             ║
+  ║          ██║  ██║██║██║ ╚═╝ ██║██║  ██║   ██║             ║
+  ║          ╚═╝  ╚═╝╚═╝╚═╝     ╚═╝╚═╝  ╚═╝   ╚═╝             ║
+  ║                                                           ║
+  ║        Modern High Performance Robotics Framework         ║
+  ║        Official Website: https://aimrt.org                ║
+  ║        Documentation:    https://docs.aimrt.org           ║
+  ║        Version:          v1.7.0                           ║
+  ╚═══════════════════════════════════════════════════════════╝
+  [0m
+[0;32m[2026-11-27 19:29:54.673184][Info][6484][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/allocator/allocator_manager.cc:37 @Initialize]Allocator manager init complete[0m
+[0;32m[2026-11-27 19:29:54.673330][Info][6484][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/rpc/rpc_manager.cc:175 @Initialize]Rpc manager init complete[0m
+[0;32m[2026-11-27 19:29:54.673471][Info][6484][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/channel/channel_manager.cc:176 @Initialize]Channel manager init complete[0m
+[0;32m[2026-11-27 19:29:54.673487][Info][6484][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/parameter/parameter_manager.cc:37 @Initialize]Parameter manager init complete[0m
+[INFO] XyberController is created. Ver 0.5.0, Compiled in Nov 26 2026 15:58:49.
+[32m[DEBUG] Dcu body id 1 created.[0m
+[32m[DEBUG] Dcu body attach left_shoulder_pitch_actuator on channel 1 (can_id 1).[0m
+[32m[DEBUG] Attach actuator left_shoulder_pitch_actuator type 0 on slave body.[0m
+[32m[DEBUG] Dcu body attach left_shoulder_roll_actuator on channel 1 (can_id 2).[0m
+[32m[DEBUG] Attach actuator left_shoulder_roll_actuator type 0 on slave body.[0m
+[32m[DEBUG] Dcu body attach left_shoulder_yaw_actuator on channel 1 (can_id 3).[0m
+[32m[DEBUG] Attach actuator left_shoulder_yaw_actuator type 1 on slave body.[0m
+[32m[DEBUG] Dcu body attach left_elbow_pitch_actuator on channel 1 (can_id 4).[0m
+[32m[DEBUG] Attach actuator left_elbow_pitch_actuator type 1 on slave body.[0m
+[32m[DEBUG] Dcu body attach left_elbow_yaw_actuator on channel 1 (can_id 5).[0m
+[32m[DEBUG] Attach actuator left_elbow_yaw_actuator type 1 on slave body.[0m
+[32m[DEBUG] Dcu body attach left_wrist_front_actuator on channel 1 (can_id 6).[0m
+[32m[DEBUG] Attach actuator left_wrist_front_actuator type 2 on slave body.[0m
+[32m[DEBUG] Dcu body attach left_wrist_back_actuator on channel 1 (can_id 7).[0m
+[32m[DEBUG] Attach actuator left_wrist_back_actuator type 2 on slave body.[0m
+[32m[DEBUG] Dcu body attach left_claw_actuator on channel 1 (can_id 8).[0m
+[32m[DEBUG] Attach actuator left_claw_actuator type 3 on slave body.[0m
+[32m[DEBUG] Dcu body attach right_shoulder_pitch_actuator on channel 2 (can_id 1).[0m
+[32m[DEBUG] Attach actuator right_shoulder_pitch_actuator type 0 on slave body.[0m
+[32m[DEBUG] Dcu body attach right_shoulder_roll_actuator on channel 2 (can_id 2).[0m
+[32m[DEBUG] Attach actuator right_shoulder_roll_actuator type 0 on slave body.[0m
+[32m[DEBUG] Dcu body attach right_shoulder_yaw_actuator on channel 2 (can_id 3).[0m
+[32m[DEBUG] Attach actuator right_shoulder_yaw_actuator type 1 on slave body.[0m
+[32m[DEBUG] Dcu body attach right_elbow_pitch_actuator on channel 2 (can_id 4).[0m
+[32m[DEBUG] Attach actuator right_elbow_pitch_actuator type 1 on slave body.[0m
+[32m[DEBUG] Dcu body attach right_elbow_yaw_actuator on channel 2 (can_id 5).[0m
+[32m[DEBUG] Attach actuator right_elbow_yaw_actuator type 1 on slave body.[0m
+[32m[DEBUG] Dcu body attach right_wrist_back_actuator on channel 2 (can_id 6).[0m
+[32m[DEBUG] Attach actuator right_wrist_back_actuator type 2 on slave body.[0m
+[32m[DEBUG] Dcu body attach right_wrist_front_actuator on channel 2 (can_id 7).[0m
+[32m[DEBUG] Attach actuator right_wrist_front_actuator type 2 on slave body.[0m
+[32m[DEBUG] Dcu body attach right_claw_actuator on channel 2 (can_id 8).[0m
+[32m[DEBUG] Attach actuator right_claw_actuator type 3 on slave body.[0m
+[32m[DEBUG] Dcu body attach lumbar_left_actuator on channel 3 (can_id 1).[0m
+[32m[DEBUG] Attach actuator lumbar_left_actuator type 0 on slave body.[0m
+[32m[DEBUG] Dcu body attach lumbar_right_actuator on channel 3 (can_id 2).[0m
+[32m[DEBUG] Attach actuator lumbar_right_actuator type 0 on slave body.[0m
+[32m[DEBUG] EncosSlave waist id 2 created.[0m
+[32m[DEBUG] EncosSlave waist attach lumbar_yaw_actuator to passage 1 (CAN1).[0m
+[32m[DEBUG] Attach actuator lumbar_yaw_actuator type 4 on slave waist.[0m
+[32m[DEBUG] EncosSlave waist attach left_hip_pitch_actuator to passage 2 (CAN1).[0m
+[32m[DEBUG] Attach actuator left_hip_pitch_actuator type 4 on slave waist.[0m
+[32m[DEBUG] EncosSlave waist attach right_hip_pitch_actuator to passage 3 (CAN1).[0m
+[32m[DEBUG] Attach actuator right_hip_pitch_actuator type 4 on slave waist.[0m
+[32m[DEBUG] EncosSlave left_leg id 3 created.[0m
+[33m[WARN] EncosSlave left_leg: passage gap detected (passage 1 empty while 2 is used); idle slot stays dlc==0 and is skipped by the board.[0m
+[32m[DEBUG] EncosSlave left_leg attach left_hip_roll_actuator to passage 2 (CAN1).[0m
+[32m[DEBUG] Attach actuator left_hip_roll_actuator type 4 on slave left_leg.[0m
+[33m[WARN] EncosSlave left_leg: passage gap detected (passage 1 empty while 3 is used); idle slot stays dlc==0 and is skipped by the board.[0m
+[32m[DEBUG] EncosSlave left_leg attach left_hip_yaw_actuator to passage 3 (CAN1).[0m
+[32m[DEBUG] Attach actuator left_hip_yaw_actuator type 4 on slave left_leg.[0m
+[33m[WARN] EncosSlave left_leg: passage gap detected (passage 1 empty while 4 is used); idle slot stays dlc==0 and is skipped by the board.[0m
+[32m[DEBUG] EncosSlave left_leg attach left_knee_pitch_actuator to passage 4 (CAN2).[0m
+[32m[DEBUG] Attach actuator left_knee_pitch_actuator type 4 on slave left_leg.[0m
+[33m[WARN] EncosSlave left_leg: passage gap detected (passage 1 empty while 5 is used); idle slot stays dlc==0 and is skipped by the board.[0m
+[32m[DEBUG] EncosSlave left_leg attach left_ankle_right_actuator to passage 5 (CAN2).[0m
+[32m[DEBUG] Attach actuator left_ankle_right_actuator type 5 on slave left_leg.[0m
+[33m[WARN] EncosSlave left_leg: passage gap detected (passage 1 empty while 6 is used); idle slot stays dlc==0 and is skipped by the board.[0m
+[32m[DEBUG] EncosSlave left_leg attach left_ankle_left_actuator to passage 6 (CAN2).[0m
+[32m[DEBUG] Attach actuator left_ankle_left_actuator type 5 on slave left_leg.[0m
+[32m[DEBUG] EncosSlave right_leg id 4 created.[0m
+[33m[WARN] EncosSlave right_leg: passage gap detected (passage 1 empty while 2 is used); idle slot stays dlc==0 and is skipped by the board.[0m
+[32m[DEBUG] EncosSlave right_leg attach right_hip_roll_actuator to passage 2 (CAN1).[0m
+[32m[DEBUG] Attach actuator right_hip_roll_actuator type 4 on slave right_leg.[0m
+[33m[WARN] EncosSlave right_leg: passage gap detected (passage 1 empty while 3 is used); idle slot stays dlc==0 and is skipped by the board.[0m
+[32m[DEBUG] EncosSlave right_leg attach right_hip_yaw_actuator to passage 3 (CAN1).[0m
+[32m[DEBUG] Attach actuator right_hip_yaw_actuator type 4 on slave right_leg.[0m
+[33m[WARN] EncosSlave right_leg: passage gap detected (passage 1 empty while 4 is used); idle slot stays dlc==0 and is skipped by the board.[0m
+[32m[DEBUG] EncosSlave right_leg attach right_knee_pitch_actuator to passage 4 (CAN2).[0m
+[32m[DEBUG] Attach actuator right_knee_pitch_actuator type 4 on slave right_leg.[0m
+[33m[WARN] EncosSlave right_leg: passage gap detected (passage 1 empty while 5 is used); idle slot stays dlc==0 and is skipped by the board.[0m
+[32m[DEBUG] EncosSlave right_leg attach right_ankle_left_actuator to passage 5 (CAN2).[0m
+[32m[DEBUG] Attach actuator right_ankle_left_actuator type 5 on slave right_leg.[0m
+[33m[WARN] EncosSlave right_leg: passage gap detected (passage 1 empty while 6 is used); idle slot stays dlc==0 and is skipped by the board.[0m
+[32m[DEBUG] EncosSlave right_leg attach right_ankle_right_actuator to passage 6 (CAN2).[0m
+[32m[DEBUG] Attach actuator right_ankle_right_actuator type 5 on slave right_leg.[0m
+[32m[DEBUG] EthercatManager ifname: enp2s0, cycle_time: 1000000, enable_dc: 1[0m
+[INFO] EtherCAT init on enp2s0 succeeded.
+[31m[ERROR] No slaves found![0m
+[31m[ERROR] XyberController start failed.[0m
+[0;35m[2026-11-27 19:29:55.195979][Error][6484][DcuDriverModule][/home/robot/F1-ENCOS-GITHUB/src/module/dcu_driver_module/src/dcu_driver_module.cc:122 @InitDcu]XyberController start failed.[0m
+[0;35m[2026-11-27 19:29:55.196395][Error][6484][DcuDriverModule][/home/robot/F1-ENCOS-GITHUB/src/module/dcu_driver_module/src/dcu_driver_module.cc:59 @Initialize]Init failed, XyberController start failed.[0m
+[0;35m[2026-11-27 19:29:55.196414][Error][6484][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/module/module_manager.cc:390 @InitModule]Init module 'DcuDriverModule' failed.[0m
+[0;32m[2026-11-27 19:29:55.196477][Info][6484][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/aimrt_core.cc:195 @ShutdownImpl]AimRT start shutdown.[0m
+[0;32m[2026-11-27 19:29:55.196564][Info][6484][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/module/module_manager.cc:246 @Shutdown]Module manager shutdown.[0m
+[0;32m[2026-11-27 19:29:55.196570][Info][6484][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/parameter/parameter_manager.cc:52 @Shutdown]Parameter manager shutdown.[0m
+[0;32m[2026-11-27 19:29:55.196575][Info][6484][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/channel/channel_manager.cc:194 @Shutdown]Channel manager shutdown.[0m
+[0;32m[2026-11-27 19:29:55.196587][Info][6484][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/rpc/rpc_manager.cc:192 @Shutdown]Rpc manager Shutdown.[0m
+[0;32m[2026-11-27 19:29:55.196602][Info][6484][core][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/allocator/allocator_manager.cc:52 @Shutdown]Allocator manager shutdown.[0m
+[2026-11-27 19:29:55.396708][Info][6484][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/logger/logger_manager.cc:136 @Shutdown]Logger manager shutdown.
+[2026-11-27 19:29:55.396741][Info][6484][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/executor/executor_manager.cc:121 @Shutdown]Executor manager shutdown.
+[2026-11-27 19:29:55.396913][Info][6484][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/executor/guard_thread_executor.cc:140 @Shutdown]Guard thread executor shutdown.
+[2026-11-27 19:29:55.396923][Info][6484][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/executor/main_thread_executor.cc:76 @Shutdown]Main thread executor shutdown.
+[2026-11-27 19:29:55.396931][Info][6484][/home/robot/F1-ENCOS-GITHUB/build/_deps/aimrt-src/src/runtime/core/plugin/plugin_manager.cc:150 @Shutdown]Plugin manager shutdown.
+timeout: the monitored command dumped core

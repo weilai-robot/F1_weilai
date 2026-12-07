@@ -1,0 +1,363 @@
+control_frequecy: 1000
+use_sim_handles: False
+rt_priority: 80        # rl_control_pub_thread 实时优先级 (SCHED_FIFO, 自 Humanoid_motion 移植)
+bind_cpu: 6            # rl_control_pub_thread 绑核（X1 实时优化机 isolcpus=4,5,6,7 内）
+
+sub_joy_vel_name: /cmd_vel_limiter      # controller 接收的运动指令（速度来源见 joy_stick_module 的 walk_cmd_source）
+sub_actuator_cmd_name: /actuator_cmd      # 电机层指令（dcu actuator_debug=true 时发布；walk_diag 记录电机侧扭矩）
+sub_actuator_state_name: /actuator_states # 电机层反馈（同上）
+sub_imu_data_name: /imu/data            # IMU数据
+sub_joint_state_name: /joint_states     # 关节数据
+pub_joint_cmd_name: /joint_cmd          # 关节控制指令
+
+# ↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓ control_modes list ↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓
+robot_states:
+  # 空闲模式 
+  idle:
+    trigger_topic: /idle_mode
+    pre_states: [keep, stand_&_plan, keep_&_plan, walk_leg_&_plan, zero, stand, walk_leg, walk_leg_arm]
+    controllers: [pd_idle]
+  # keep模式
+  keep:
+    trigger_topic: /keep_mode
+    pre_states: [idle, stand_&_plan, keep_&_plan, wa_&_plan, zero, stand, walk_leg, walk_leg_arm]
+    controllers: [pd_keep]
+
+  # 零模式
+  zero:
+    trigger_topic: /zero_mode
+    pre_states: [idle, keep, stand, stand_&_plan]
+    controllers: [pd_zero]
+  # 站立模式
+  stand:
+    trigger_topic: /stand_mode
+    pre_states: [zero, stand_&_plan, keep_&_plan, walk_leg_&_plan, walk_leg, walk_leg_arm]
+    controllers: [pd_zero, pd_stand]
+
+  # 行走模式1
+  walk_leg:
+    trigger_topic: /walk_mode
+    pre_states: [stand_&_plan, walk_leg_&_plan, stand, walk_leg_arm]
+    controllers: [pd_zero, pd_stand, rl_walk_leg]
+  # 行走模式2
+  walk_leg_arm:
+    trigger_topic: /walk_mode2
+    pre_states: [stand_&_plan, walk_leg_&_plan, stand, walk_leg]
+    controllers: [pd_zero, pd_stand, rl_walk_leg_shoulder]
+
+  # plan模式
+  stand_&_plan:
+    trigger_topic: /plan_mode
+    pre_states: [stand, stand_&_plan]
+    controllers: [pd_zero, pd_stand, pd_plan]
+  keep_&_plan:
+    trigger_topic: /plan_mode
+    pre_states: [keep, keep_&_plan]
+    controllers: [pd_keep, pd_plan]
+  walk_leg_&_plan:
+    trigger_topic: /plan_mode
+    pre_states: [walk_leg, walk_leg_&_plan]
+    controllers: [pd_zero, pd_stand, rl_walk_leg, pd_plan]
+# ↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑
+
+
+# ↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓ joint_list ↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓
+joint_list:
+  - lumbar_yaw_joint
+  - lumbar_roll_joint 
+  - lumbar_pitch_joint
+  - left_shoulder_pitch_joint
+  - left_shoulder_roll_joint
+  - left_shoulder_yaw_joint
+  - left_elbow_pitch_joint
+  - left_elbow_yaw_joint
+  - left_wrist_pitch_joint
+  - left_wrist_roll_joint
+  - right_shoulder_pitch_joint
+  - right_shoulder_roll_joint
+  - right_shoulder_yaw_joint
+  - right_elbow_pitch_joint
+  - right_elbow_yaw_joint
+  - right_wrist_pitch_joint
+  - right_wrist_roll_joint
+  - left_hip_pitch_joint
+  - left_hip_roll_joint
+  - left_hip_yaw_joint
+  - left_knee_pitch_joint
+  - left_ankle_pitch_joint
+  - left_ankle_roll_joint
+  - right_hip_pitch_joint
+  - right_hip_roll_joint
+  - right_hip_yaw_joint
+  - right_knee_pitch_joint
+  - right_ankle_pitch_joint
+  - right_ankle_roll_joint
+# ↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑
+
+# ↓↓↓↓↓↓↓↓↓↓↓ 针对执行器标零后的真机装配偏移量，对与URDF不一致的关节进行补偿 ↓↓↓↓↓↓↓↓↓↓↓↓↓
+joint_offset:
+  lumbar_yaw_joint: 0.0
+  lumbar_roll_joint : 0.0
+  lumbar_pitch_joint: 0.0
+  left_shoulder_pitch_joint: 0.0
+  left_shoulder_roll_joint: 0.0
+  left_shoulder_yaw_joint: 0.0
+  left_elbow_pitch_joint: 0.0
+  left_elbow_yaw_joint: 0.0
+  left_wrist_pitch_joint: 0.0
+  left_wrist_roll_joint: 0.0
+  right_shoulder_pitch_joint: 0.0
+  right_shoulder_roll_joint: 0.0
+  right_shoulder_yaw_joint: 0.0
+  right_elbow_pitch_joint: 0.0
+  right_elbow_yaw_joint: 0.0
+  right_wrist_pitch_joint: 0.0
+  right_wrist_roll_joint: 0.0
+  left_hip_pitch_joint: 0.0
+  left_hip_roll_joint: 0.0
+  left_hip_yaw_joint: 0.0
+  left_knee_pitch_joint: 0.0
+  left_ankle_pitch_joint: 0.0
+  left_ankle_roll_joint: 0.0
+  right_hip_pitch_joint: 0.0
+  right_hip_roll_joint: 0.0
+  right_hip_yaw_joint: 0.0
+  right_knee_pitch_joint: 0.0
+  right_ankle_pitch_joint: 0.0
+  right_ankle_roll_joint: 0.0
+# ↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑
+
+
+# ↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓ controllers list ↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓
+controllers:
+  # idle
+  pd_idle:
+    joint_list: [lumbar_yaw_joint, lumbar_roll_joint, lumbar_pitch_joint, 
+                left_shoulder_pitch_joint, left_shoulder_roll_joint, left_shoulder_yaw_joint, left_elbow_pitch_joint, left_elbow_yaw_joint, left_wrist_pitch_joint, left_wrist_roll_joint, 
+                right_shoulder_pitch_joint, right_shoulder_roll_joint, right_shoulder_yaw_joint, right_elbow_pitch_joint, right_elbow_yaw_joint, right_wrist_pitch_joint, right_wrist_roll_joint, 
+                left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_pitch_joint, left_ankle_pitch_joint, left_ankle_roll_joint, 
+                right_hip_pitch_joint, right_hip_roll_joint, right_hip_yaw_joint, right_knee_pitch_joint, right_ankle_pitch_joint, right_ankle_roll_joint]
+    init_state: [0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    stiffness:  [0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0]
+    damping:    [0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+  # keep
+  pd_keep:
+    joint_list: [lumbar_yaw_joint, lumbar_roll_joint, lumbar_pitch_joint, 
+                left_shoulder_pitch_joint, left_shoulder_roll_joint, left_shoulder_yaw_joint, left_elbow_pitch_joint, left_elbow_yaw_joint, left_wrist_pitch_joint, left_wrist_roll_joint, 
+                right_shoulder_pitch_joint, right_shoulder_roll_joint, right_shoulder_yaw_joint, right_elbow_pitch_joint, right_elbow_yaw_joint, right_wrist_pitch_joint, right_wrist_roll_joint, 
+                left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_pitch_joint, left_ankle_pitch_joint, left_ankle_roll_joint, 
+                right_hip_pitch_joint, right_hip_roll_joint, right_hip_yaw_joint, right_knee_pitch_joint, right_ankle_pitch_joint, right_ankle_roll_joint]
+    init_state: [0.0,   0.0,   0.0,   
+                 0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+                 0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+                 0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+                 0.0,   0.0,   0.0,   0.0,   0.0,   0.0]
+    stiffness:  [500.0, 500.0, 500.0,
+                 80.0,  80.0,  80.0,  80.0,  80.0,  80.0, 80.0, 
+                 80.0,  80.0,  80.0,  80.0,  80.0,  80.0, 80.0, 
+                 300.0, 300.0, 300.0, 300.0, 300.0, 300.0, 
+                 300.0, 300.0, 300.0, 300.0, 300.0, 300.0]
+    damping:    [5.0,   5.0,   5.0,
+                 1.5,   1.5,   1.5,  1.5, 1.5, 1.5, 1.5,
+                 1.5,   1.5,   1.5,  1.5, 1.5, 1.5, 1.5,
+                 5.0,   5.0,   5.0,  5.0, 5.0, 5.0,
+                 5.0,   5.0,   5.0,  5.0, 5.0, 5.0]
+    is_keep_controller: True  # keep控制器标志
+
+  # zero
+  pd_zero:
+    joint_list: [lumbar_yaw_joint, lumbar_roll_joint, lumbar_pitch_joint, 
+                left_shoulder_pitch_joint, left_shoulder_roll_joint, left_shoulder_yaw_joint, left_elbow_pitch_joint, left_elbow_yaw_joint, left_wrist_pitch_joint, left_wrist_roll_joint, 
+                right_shoulder_pitch_joint, right_shoulder_roll_joint, right_shoulder_yaw_joint, right_elbow_pitch_joint, right_elbow_yaw_joint, right_wrist_pitch_joint, right_wrist_roll_joint, 
+                left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_pitch_joint, left_ankle_pitch_joint, left_ankle_roll_joint, 
+                right_hip_pitch_joint, right_hip_roll_joint, right_hip_yaw_joint, right_knee_pitch_joint, right_ankle_pitch_joint, right_ankle_roll_joint]
+    init_state: [0.0,   0.0,   0.0,
+                 0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+                 0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+                 0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
+                 0.0,   0.0,   0.0,   0.0,   0.0,   0.0]
+    stiffness:  [500.0, 500.0, 500.0, 
+                 80.0,  80.0,  80.0,  80.0,  80.0,  80.0,  80.0,
+                 80.0,  80.0,  80.0,  80.0,  80.0,  80.0,  80.0,
+                 300.0, 300.0, 300.0, 300.0, 300.0, 300.0,
+                 300.0, 300.0, 300.0, 300.0, 300.0, 300.0]
+    damping:    [5.0,   5.0,   5.0,
+                 1.5,   1.5,   1.5,   1.5,   1.5,   1.5,   1.5,
+                 1.5,   1.5,   1.5,   1.5,   1.5,   1.5,   1.5,
+                 5.0,   5.0,   5.0,   5.0,   5.0,   5.0,
+                 5.0,   5.0,   5.0,   5.0,   5.0,   5.0]
+
+  # stand
+  pd_stand:
+    joint_list: [left_shoulder_pitch_joint, left_shoulder_roll_joint, left_elbow_pitch_joint, 
+                right_shoulder_pitch_joint, right_shoulder_roll_joint, right_elbow_pitch_joint, 
+                left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_pitch_joint, left_ankle_pitch_joint,
+                right_hip_pitch_joint, right_hip_roll_joint, right_hip_yaw_joint, right_knee_pitch_joint, right_ankle_pitch_joint]
+    init_state: [0.15,  -0.1,  0.3,   
+                 0.15,  -0.1,  0.3,
+                 -0.28,  0.0,   0.0,  0.45,  -0.17,
+                 -0.28,  0.0,   0.0,  0.45,  -0.17]
+    stiffness:  [80.0,  80.0,  80.0,
+                 80.0,  80.0,  80.0,
+                 300.0, 300.0, 300.0, 300.0, 300.0,
+                 300.0, 300.0, 300.0, 300.0, 300.0]
+    damping:    [1.5,   1.5,   1.5,
+                 1.5,   1.5,   1.5,
+                 5.0,   5.0,   5.0,   5.0,   5.0,
+                 5.0,   5.0,   5.0,   5.0,   5.0  ]
+
+  # plan
+  pd_plan:
+    joint_list: [right_shoulder_pitch_joint, right_shoulder_yaw_joint, right_elbow_pitch_joint]
+    init_state: [0.0,   0.0,  0.0]
+    stiffness:  [80.0,  80.0, 80.0]
+    damping:    [1.5,   1.5,  1.5]
+    plan_conf: # plan控制器配置
+      trajectory_interpolator: [[0.4, -1.5,  0.0, 1.5],  # trans_time Data1 Data2 Data3
+                                [0.8, -1.5,  0.8, 1.5],
+                                [0.8, -1.5, -0.8, 1.5],
+                                [0.8, -1.5,  0.8, 1.5],
+                                [0.8, -1.5, -0.8, 1.5],
+                                [0.8, -1.5,  0.8, 1.5],
+                                [0.8, -1.5, -0.8, 1.5],
+                                [1.0, -1.5,  0.0, 1.5]]
+
+  # walk（100Hz 四模型：r11_6000 / r13_1500 / r13_2000 / r14_6000）
+  rl_walk_leg:
+    joint_list: [left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_pitch_joint, left_ankle_pitch_joint, left_ankle_roll_joint,
+                right_hip_pitch_joint, right_hip_roll_joint, right_hip_yaw_joint, right_knee_pitch_joint, right_ankle_pitch_joint, right_ankle_roll_joint]
+    init_state: [-0.28649936, 0.0,  0.0, 0.49, -0.20350064, 0.0,
+                -0.28649936, 0.0,  0.0, 0.49, -0.20350064, 0.0]
+    # ===== 模型块（整块注释切换）：模型标签 + ONNX 路径 + 该路线 Kp/Kd =====
+    # 当前启用：r14_6000（辨识后增益）。切换时注释当前组、启用目标组。
+    # 顺序与 joint_list 一致：hip_pitch / hip_roll / hip_yaw / knee_pitch / ankle_pitch / ankle_roll，左右同值。
+    # --- 组 1: r11_6000（辨识前增益） ---
+    # model_label: r11_6000
+    # policy_file: cfg/control_module/policy/rl_walk_leg_r11_6000.onnx
+    # stiffness:  [65.0, 88.0, 100.0, 81.0, 40.0, 100.0,
+    #              65.0, 88.0, 100.0, 81.0, 40.0, 100.0]
+    # damping:    [6.5,  6.5,  13.0,  6.5,  1.5,  5.5,
+    #              6.5,  6.5,  13.0,  6.5,  1.5,  5.5]
+    # --- 组 2: r13_1500（辨识后增益） ---
+    # model_label: r13_1500
+    # policy_file: cfg/control_module/policy/rl_walk_leg_r13_1500.onnx
+    # stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
+    #              70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
+    # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
+    #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
+    # --- 组 3: r13_2000（辨识后增益） ---
+    # model_label: r13_2000
+    # policy_file: cfg/control_module/policy/rl_walk_leg_r13_2000.onnx
+    # stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
+    #              70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
+    # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
+    #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
+    # --- 组 4: r14_6000（辨识后增益） ---
+    model_label: r14_6000
+    policy_file: cfg/control_module/policy/rl_walk_leg_r14_6000.onnx
+    stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
+                 70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
+    damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
+                 9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
+    ankle_target_limit:
+      model_label: r14_6000
+      map_file: cfg/dcu_driver_module/ankle_f1.yaml
+      joint_limit_rad: 0.523599  # 005 URDF 中 pitch、roll 各自的绝对上限
+      margin_rad: 0.07  # 从联合工作区边界沿中立位方向留余量；真机实测前的试验值
+    walk_step_conf:
+      action_scale: 0.5    # 推理的增量结果，缩放系数
+      decimation: 10       # 采样间隔(100Hz: 10ms/次)
+      history_stride: 2    # 历史取帧间隔：每推理拍入网一帧，ONNX 取 [::2] => 20ms/帧，66 帧 1.30s
+      cycle_time: 0.7      # 步态周期
+      sw_mode: True        # 原地步态是否接受周期波函数
+      r31_mode: true       # 步进相位 + 进入/重入清零历史(零前缀，对齐训练 reset)
+      diag_max_duration_s: 15    # 每次进入行走的 walk_diag CSV 上限（秒）
+      cmd_timeout_s: 0.25        # 速度指令超时后，策略以零指令运行
+      cmd_threshold: 0.05
+    obs_scales:
+      lin_vel: 2.
+      ang_vel: 1.
+      dof_pos: 1.
+      dof_vel: 0.05
+      quat: 1.
+    onnx_conf:
+      actions_size: 12
+      observations_size: 47
+      num_hist: 66
+      observations_clip: 100.
+      actions_clip: 100.
+      inter_op_threads: 1   # 算子间并行线程数（顺序 MLP，保持 1）
+      intra_op_threads: 1   # 算子内并行线程数（实时控制用 1，禁止 fork worker 到隔离核外）
+    lpf_conf:
+      enabled: false        # 兼容字段：两路默认继承此值
+      serial_enabled: false  # 串联关节位置目标低通（按 wc/ts 生效）
+      ankle_enabled: false   # 并联踝力矩低通（按 ankle_wc/ankle_ts 生效）
+      wc: 100.
+      ts: 0.001
+      ankle_wc: 142.857     # 约 7ms 时间常数(1/tau)的参考值，仅供 ankle_enabled: true 时使用
+      ankle_ts: 0.001
+      paralle_list:
+        - left_ankle_pitch_joint
+        - left_ankle_roll_joint
+        - right_ankle_pitch_joint
+        - right_ankle_roll_joint
+    transition_conf:
+      # 交接过渡：从切换前最后一拍实际下发命令平滑过渡到策略输出。
+      # 串联关节：位置/Kp/Kd 线性过渡；并联踝：增益衰减期保持站立位置目标、Kp/Kd 线性降到 0 同时引入策略力矩。
+      # duration_s=0 或缺省则关闭(旧行为)。
+      duration_s: 0.3
+
+  # leg and arm
+  rl_walk_leg_shoulder:
+    joint_list: [left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_pitch_joint, left_ankle_pitch_joint, left_ankle_roll_joint, left_shoulder_pitch_joint,
+                right_hip_pitch_joint, right_hip_roll_joint, right_hip_yaw_joint, right_knee_pitch_joint, right_ankle_pitch_joint, right_ankle_roll_joint, right_shoulder_pitch_joint]
+    init_state: [0.4,  0.05, -0.31, 0.49, -0.21, 0.0,  0.15,
+                -0.4, -0.05,  0.31, 0.49, -0.21, 0.0,  0.15]
+    stiffness:  [60.0, 60.0, 40.0,  80.0, 40.0,  30.0, 20.0,
+                 60.0, 60.0, 40.0,  80.0, 40.0,  30.0, 20.0]
+    damping:    [6.0,  3.0,  3.0,   4.0,  2.0,   2.0,  3.0,
+                 6.0,  3.0,  3.0,   4.0,  2.0,   2.0,  3.0 ]
+    walk_step_conf:
+      action_scale: 0.5    # 推理的增量结果，缩放系数
+      decimation: 10       # 采样间隔
+      diag_max_duration_s: 15    # 每次进入行走的 walk_diag CSV 上限（秒）
+      cycle_time: 1      # 步态周期
+      sw_mode: True        # 原地步态是否接受周期波函数
+      cmd_threshold: 0.05 
+    obs_scales:
+      lin_vel: 2.
+      ang_vel: 1.
+      dof_pos: 1.
+      dof_vel: 0.05
+      quat: 1.
+    onnx_conf:
+      policy_file: cfg/control_module/policy/rl_walk_leg_shoulder.onnx
+      actions_size: 14
+      observations_size: 53
+      num_hist: 66
+      observations_clip: 100.
+      actions_clip: 100.
+      inter_op_threads: 1   # 算子间并行线程数（顺序 MLP，保持 1）
+      intra_op_threads: 1   # 算子内并行线程数（实时控制用 1，禁止 fork worker 到隔离核外）
+    lpf_conf:
+      wc: 100.
+      ts: 0.001
+      paralle_list:
+        - left_ankle_pitch_joint
+        - left_ankle_roll_joint
+        - right_ankle_pitch_joint
+        - right_ankle_roll_joint
+# ↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑

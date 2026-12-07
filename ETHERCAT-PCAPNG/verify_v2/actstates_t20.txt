@@ -1,0 +1,164 @@
+A message was lost!!!
+	total count change:1
+	total count: 1---
+A message was lost!!!
+	total count change:1
+	total count: 2---
+A message was lost!!!
+	total count change:1
+	total count: 3---
+A message was lost!!!
+	total count change:1
+	total count: 4---
+A message was lost!!!
+	total count change:1
+	total count: 5---
+A message was lost!!!
+	total count change:1
+	total count: 6---
+A message was lost!!!
+	total count change:1
+	total count: 7---
+A message was lost!!!
+	total count change:1
+	total count: 8---
+A message was lost!!!
+	total count change:1
+	total count: 9---
+A message was lost!!!
+	total count change:1
+	total count: 10---
+header:
+  stamp:
+    sec: 0
+    nanosec: 0
+  frame_id: ''
+name:
+- left_hip_pitch_actuator
+- left_hip_roll_actuator
+- left_hip_yaw_actuator
+- left_knee_pitch_actuator
+- left_ankle_left_actuator
+- left_ankle_right_actuator
+- right_hip_pitch_actuator
+- right_hip_roll_actuator
+- right_hip_yaw_actuator
+- right_knee_pitch_actuator
+- right_ankle_left_actuator
+- right_ankle_right_actuator
+- lumbar_left_actuator
+- lumbar_right_actuator
+- lumbar_yaw_actuator
+- left_shoulder_pitch_actuator
+- left_shoulder_roll_actuator
+- left_shoulder_yaw_actuator
+- left_elbow_pitch_actuator
+- left_elbow_yaw_actuator
+- left_wrist_front_actuator
+- left_wrist_back_actuator
+- left_claw_actuator
+- right_shoulder_pitch_actuator
+- right_shoulder_roll_actuator
+- right_shoulder_yaw_actuator
+- right_elbow_pitch_actuator
+- right_elbow_yaw_actuator
+- right_wrist_back_actuator
+- right_wrist_front_actuator
+- right_claw_actuator
+position:
+- -0.11501502990722656
+- -0.01964569091796875
+- 0.09403419494628906
+- 0.14095497131347656
+- -0.10357093811035156
+- 0.10242652893066406
+- 0.11501502990722656
+- 0.01888275146484375
+- -0.09708595275878906
+- -0.14248085021972656
+- -0.10242652893066406
+- 0.10128211975097656
+- 0.016395092010498047
+- -0.06950950622558594
+- -0.00324249267578125
+- 0.11917304992675781
+- 0.016395092010498047
+- -0.0020132064819335938
+- 0.2842702865600586
+- 0.003738880157470703
+- 0.0
+- 0.0
+- 0.0
+- -0.13240385055541992
+- -0.09405374526977539
+- -0.0020132064819335938
+- -0.28101062774658203
+- -0.00220489501953125
+- 0.0
+- 0.0
+- 0.0
+velocity:
+- 0.1802196502685547
+- 0.048351287841796875
+- -0.16263771057128906
+- -0.3296699523925781
+- 0.14505577087402344
+- -0.17142868041992188
+- -0.2417583465576172
+- -0.05714225769042969
+- 0.08351707458496094
+- 0.2681312561035156
+- 0.25054931640625
+- -0.17142868041992188
+- 0.0030689239501953125
+- 0.009205818176269531
+- 0.0043964385986328125
+- -0.0030689239501953125
+- -0.009205818176269531
+- -0.0030689239501953125
+- -0.009205818176269531
+- -0.0030689239501953125
+- 0.0
+- 0.0
+- 0.0
+- -0.009205818176269531
+- -0.0030689239501953125
+- -0.009205818176269531
+- -0.0030689239501953125
+- -0.0030689239501953125
+- 0.0
+- 0.0
+- 0.0
+effort:
+- 0.2000047266483307
+- 0.5199980139732361
+- -1.8000067472457886
+- 0.3600013554096222
+- 1.0051285028457642
+- -0.7179496884346008
+- -0.5999963283538818
+- -1.5599939823150635
+- 1.8000067472457886
+- 0.6799946427345276
+- -0.26666563749313354
+- -0.18461303412914276
+- -0.02442169189453125
+- -0.02442169189453125
+- 1.2400007247924805
+- -0.0732574462890625
+- -0.122100830078125
+- -0.03662872314453125
+- 0.012210845947265625
+- -0.08546829223632812
+- 0.003000000026077032
+- 0.003000000026077032
+- 0.0
+- -0.122100830078125
+- -0.02442169189453125
+- -0.012210845947265625
+- -0.0610504150390625
+- -0.012210845947265625
+- 0.05700000375509262
+- -0.0010000000474974513
+- 0.0
+---
