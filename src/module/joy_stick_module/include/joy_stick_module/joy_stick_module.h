@@ -1,8 +1,10 @@
 // Copyright (c) 2023, AgiBot Inc.
 // All rights reserved.
 #pragma once
+#include <array>
 #include <future>
 #include <map>
+#include <optional>
 
 #include "aimrt_module_cpp_interface/module_base.h"
 #include "joy_stick_module/joy.h"
@@ -20,6 +22,7 @@ struct TwistPub {
   std::string topic_name;
   std::vector<uint8_t> buttons;
   std::map<std::string, uint8_t> axis;
+  std::optional<std::array<double, 2>> forward_speed_range;
   aimrt::channel::PublisherRef pub;
   aimrt::channel::PublisherRef pub_limiter;
   std::shared_ptr<JoyVelLimiter> limiter;

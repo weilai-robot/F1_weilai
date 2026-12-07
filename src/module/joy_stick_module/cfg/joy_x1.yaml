@@ -33,6 +33,14 @@ twist_pubs:
       linear-x: 1
       linear-y: 0
       angular-z: 3
-    # 限制 Twist 每秒变化量，super_29 的绝对命令范围在控制器配置里。
+    # 通用摇杆话题的 Twist 变化率限制。
     velocity_limit_lb: [-0.5, -0.3, -0.5]
     velocity_limit_ub: [0.5, 0.3, 0.5]
+  - topic_name: /super_29_joy_vel
+    buttons: [4]
+    axis:
+      linear-x: 1
+      linear-y: 0
+      angular-z: 3
+    # 前推使用这个速度区间，摇杆回中发零。由 super_29 限制加减速。
+    forward_speed_range: [0.30, 0.60]

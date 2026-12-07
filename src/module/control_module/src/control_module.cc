@@ -100,14 +100,28 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
       // printf("\n");
 
       // 控制器订阅
+      const auto super29_joy_topic = cfg_node["sub_super29_joy_vel_name"];
+      if (super29_joy_topic && !super29) {
+        throw std::runtime_error("sub_super29_joy_vel_name requires the super_29 controller");
+      }
       subs_.push_back(core_.GetChannelHandle().GetSubscriber(cfg_node["sub_joy_vel_name"].as<std::string>()));
       bool ret = aimrt::channel::Subscribe<geometry_msgs::msg::Twist>(subs_.back(), 
-        [this](const std::shared_ptr<const geometry_msgs::msg::Twist>& msg) {
+        [this, separate_super29_joy = static_cast<bool>(super29_joy_topic)](
+            const std::shared_ptr<const geometry_msgs::msg::Twist>& msg) {
           auto controller_names = state_machine_.GetCurrentControllerNames();
           for (const auto& name : controller_names) {
-            controller_map_[name]->SetCmdData(*msg);
+            if (!separate_super29_joy || name != "super_29") {
+              controller_map_[name]->SetCmdData(*msg);
+            }
           }
         });
+      if (super29_joy_topic) {
+        subs_.push_back(core_.GetChannelHandle().GetSubscriber(super29_joy_topic.as<std::string>()));
+        ret &= aimrt::channel::Subscribe<geometry_msgs::msg::Twist>(subs_.back(),
+            [super29](const std::shared_ptr<const geometry_msgs::msg::Twist>& msg) {
+              super29->SetCmdData(*msg);
+            });
+      }
 
       subs_.push_back(core_.GetChannelHandle().GetSubscriber(cfg_node["sub_imu_data_name"].as<std::string>()));
       ret &= aimrt::channel::Subscribe<sensor_msgs::msg::Imu>(subs_.back(), 

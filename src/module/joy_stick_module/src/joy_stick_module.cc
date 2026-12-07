@@ -2,7 +2,10 @@
 // All rights reserved.
 #include "joy_stick_module/joy_stick_module.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <stdexcept>
 #include <utility>
 
 #include <yaml-cpp/yaml.h>
@@ -54,6 +57,14 @@ bool JoyStickModule::Initialize(aimrt::CoreRef core) {
           publisher.topic_name = pub["topic_name"].as<std::string>();
           publisher.buttons = pub["buttons"].as<std::vector<uint8_t>>();
           publisher.axis = pub["axis"].as<std::map<std::string, uint8_t>>();
+          if (pub["forward_speed_range"]) {
+            const auto range = pub["forward_speed_range"].as<std::vector<double>>();
+            if (range.size() != 2 || !std::isfinite(range[0]) || !std::isfinite(range[1]) ||
+                range[0] <= 0.0 || range[0] > range[1] || !publisher.axis.contains("linear-x")) {
+              throw std::runtime_error("forward_speed_range requires linear-x and two ordered positive speeds");
+            }
+            publisher.forward_speed_range = std::array{range[0], range[1]};
+          }
           publisher.pub = core_.GetChannelHandle().GetPublisher(publisher.topic_name);
           aimrt::channel::RegisterPublishType<geometry_msgs::msg::Twist>(publisher.pub);
           if (pub["velocity_limit_lb"] && pub["velocity_limit_ub"]) {
@@ -157,7 +168,12 @@ void JoyStickModule::MainLoop() {
       for (const auto& [name, value] : fields) {
         const auto axis = twist_pub.axis.find(name);
         if (axis != twist_pub.axis.end()) {
-          *value = target[idx++] = ret ? joy_data.axis[axis->second] : 0.0;
+          double input = ret ? joy_data.axis[axis->second] : 0.0;
+          if (value == &message.linear.x && input > 0.0 && twist_pub.forward_speed_range) {
+            const auto& [min_speed, max_speed] = *twist_pub.forward_speed_range;
+            input = std::lerp(min_speed, max_speed, std::min(input, 1.0));
+          }
+          *value = target[idx++] = input;
         }
       }
       aimrt::channel::Publish<geometry_msgs::msg::Twist>(twist_pub.pub, message);
@@ -171,7 +187,7 @@ void JoyStickModule::MainLoop() {
             }
           }
         } else {
-          // Send zero immediately. super_29 applies its own stop ramp from the applied speed.
+          // Releasing the enable button sends zero and clears the limiter state.
           twist_pub.limiter->reset();
         }
         aimrt::channel::Publish<geometry_msgs::msg::Twist>(twist_pub.pub_limiter, message);
