@@ -1,0 +1,27 @@
+{
+ "label": "r15_A_8500",
+ "task": "TASK_20261203_1144",
+ "iteration": 2500,
+ "checkpoint": "D:\\工作资料\\02机器人\\01F1项目\\oma-runs\\f1-walking-100hz\\.oma\\experiments\\exp-20261203-001\\checkpoints\\model_2500.pt",
+ "checkpoint_sha256": "afe27b62226d2ea02961ed65d6c9e1c99779d0fe4c46e717bca7e8264840ef21",
+ "onnx": "D:\\工作资料\\02机器人\\01F1项目\\1_deploy_F1_weilai\\src\\module\\control_module\\policy\\rl_walk_leg_r15_A_8500.onnx",
+ "onnx_sha256": "8d16eb4288f0a4fb18e2d636b88470bc2ac7935638131230a87b9f9c675d3da4",
+ "onnx_bytes": 1893958,
+ "opset": 11,
+ "torch_version": "2.6.0+cpu",
+ "onnx_runtime_version": "1.23.2",
+ "verify_samples": 35,
+ "max_abs_diff_torch_vs_onnx": 0.0001373291015625,
+ "max_rel_diff_scaled": 0.000006636222224187804,
+ "parent": {
+  "task": "f1_walk_stage1",
+  "iteration": 6000,
+  "sha256": "161226c551f536fd0ee8246469db234c9373d2aa5aeb8c17176b8bb2097eb318"
+ },
+ "stage2_group": "A",
+ "real_input_replay": {
+  "source": "test_log/20261204/tm_obs_input_20261204_100740_1796350060517596207.bin",
+  "frames": 491,
+  "max_abs_diff_torch_vs_onnx": 0.0000010728836059570312
+ }
+}

@@ -235,14 +235,14 @@ controllers:
                                 [0.8, -1.5, -0.8, 1.5],
                                 [1.0, -1.5,  0.0, 1.5]]
 
-  # walk（100Hz 四模型：r11_6000 / r13_1500 / r13_2000 / r14_6000）
+  # walk（100 Hz 模型块，真机默认 r15_A_8500）
   rl_walk_leg:
     joint_list: [left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_pitch_joint, left_ankle_pitch_joint, left_ankle_roll_joint,
                 right_hip_pitch_joint, right_hip_roll_joint, right_hip_yaw_joint, right_knee_pitch_joint, right_ankle_pitch_joint, right_ankle_roll_joint]
     init_state: [-0.28649936, 0.0,  0.0, 0.49, -0.20350064, 0.0,
                 -0.28649936, 0.0,  0.0, 0.49, -0.20350064, 0.0]
     # ===== 模型块（整块注释切换）：模型标签 + ONNX 路径 + 该路线 Kp/Kd =====
-    # 当前启用：r14_6000（辨识后增益）。切换时注释当前组、启用目标组。
+    # 当前启用：r15_A_8500（辨识后增益）。切换时注释当前组、启用目标组。
     # 顺序与 joint_list 一致：hip_pitch / hip_roll / hip_yaw / knee_pitch / ankle_pitch / ankle_roll，左右同值。
     # --- 组 1: r11_6000（辨识前增益） ---
     # model_label: r11_6000
@@ -266,14 +266,21 @@ controllers:
     # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
     #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
     # --- 组 4: r14_6000（辨识后增益） ---
-    model_label: r14_6000
-    policy_file: cfg/control_module/policy/rl_walk_leg_r14_6000.onnx
+    # model_label: r14_6000
+    # policy_file: cfg/control_module/policy/rl_walk_leg_r14_6000.onnx
+    # stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
+    #              70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
+    # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
+    #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
+    # --- 组 5: r15_A_8500（并联踝限幅 A，r14 6000 + 2500） ---
+    model_label: r15_A_8500
+    policy_file: cfg/control_module/policy/rl_walk_leg_r15_A_8500.onnx
     stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
                  70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
     damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
                  9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
     ankle_target_limit:
-      model_label: r14_6000
+      model_labels: [r14_6000, r15_A_8500]
       map_file: cfg/dcu_driver_module/ankle_f1.yaml
       joint_limit_rad: 0.523599  # 005 URDF 中 pitch、roll 各自的绝对上限
       margin_rad: 0.07  # 从联合工作区边界沿中立位方向留余量；真机实测前的试验值

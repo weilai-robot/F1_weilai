@@ -232,7 +232,7 @@ controllers:
                                 [0.8, -1.5, -0.8, 1.5],
                                 [1.0, -1.5,  0.0, 1.5]]
 
-  # walk（100Hz 四模型：r11_6000 / r13_1500 / r13_2000 / r14_6000）
+  # walk（100 Hz 模型块，仿真默认 r14_6000）
   rl_walk_leg:
     joint_list: [left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_pitch_joint, left_ankle_pitch_joint, left_ankle_roll_joint,
                 right_hip_pitch_joint, right_hip_roll_joint, right_hip_yaw_joint, right_knee_pitch_joint, right_ankle_pitch_joint, right_ankle_roll_joint]
@@ -268,6 +268,18 @@ controllers:
                  70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
     damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
                  9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
+    # --- 组 5: r15_A_8500（并联踝限幅 A，r14 6000 + 2500） ---
+    # model_label: r15_A_8500
+    # policy_file: cfg/control_module/policy/rl_walk_leg_r15_A_8500.onnx
+    # stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
+    #              70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
+    # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
+    #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
+    ankle_target_limit:
+      model_labels: [r15_A_8500]
+      map_file: cfg/dcu_driver_module/ankle_f1.yaml
+      joint_limit_rad: 0.523599
+      margin_rad: 0.07
     walk_step_conf:
       action_scale: 0.5    # 推理的增量结果，缩放系数
       decimation: 10       # 采样间隔(100Hz: 10ms/次)

@@ -149,7 +149,17 @@ void RLController::Init(const YAML::Node& cfg_node) {
                                       : 0.0;
   model_label_ = cfg_node["model_label"] ? cfg_node["model_label"].as<std::string>() : std::string();
   const auto ankle_limit = cfg_node["ankle_target_limit"];
-  if (ankle_limit && model_label_ == ankle_limit["model_label"].as<std::string>()) {
+  bool enable_ankle_target_limit = false;
+  if (ankle_limit) {
+    if (const auto labels = ankle_limit["model_labels"]; labels) {
+      const auto enabled_models = labels.as<std::vector<std::string>>();
+      enable_ankle_target_limit =
+          std::find(enabled_models.begin(), enabled_models.end(), model_label_) != enabled_models.end();
+    } else {
+      enable_ankle_target_limit = model_label_ == ankle_limit["model_label"].as<std::string>();
+    }
+  }
+  if (enable_ankle_target_limit) {
     if (joint_names_.size() != static_cast<std::size_t>(onnx_conf_.actions_size) ||
         lpf_conf_.paralle_list.size() != 4) {
       throw std::invalid_argument("Ankle target limit requires exactly four parallel ankle joints");

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Offline acceptance replay for the four F1 100Hz models (ControlModule-only).
+# Offline acceptance replay for the F1 100Hz models (ControlModule-only).
 # Usage: run_acceptance.sh <deploy workspace root> <tools dir> [long]
 #   env REPLAY_OUT_DIR overrides output root (default <root>/replay_out)
 set +u
@@ -36,7 +36,7 @@ rm -rf "$BIN/test_logs/data_csv"
 mkdir -p "$OUTROOT"
 cp "$TOOLS/replay_100hz.yaml" "$BIN/cfg/replay_100hz.yaml"
 
-for MODEL in r11_6000 r13_1500 r13_2000 r14_6000; do
+for MODEL in r11_6000 r13_1500 r13_2000 r14_6000 r15_A_8500; do
   DIR="$OUTROOT/$MODEL"
   rm -rf "$DIR"; mkdir -p "$DIR" "$DIR/diag" "$DIR/tm"
   "$PY" "$TOOLS/set_model.py" --yaml "$BIN/cfg/control_module/rl_x1.yaml" --model "$MODEL" || exit 1

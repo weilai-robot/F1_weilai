@@ -1,8 +1,8 @@
-# F1 100 Hz 四模型部署适配（F1_X1method_100hz）
+# F1 100 Hz 模型部署适配（F1_X1method_100hz）
 
-本分支基于 `origin/main`（`9b20ca6`）合入 50 Hz 的特性（`origin/F1_X1method_50hz` = `d546ea4`：X 键 constant/gear、站立→行走过渡、walk_diag CSV、data_file_logger），并把 `rl_walk_leg` 改造为 **100 Hz 四模型**部署：10 ms 推理、66 帧历史按 20 ms 抽取、四组可整块注释切换的 ONNX+增益配置。
+本分支基于 `origin/main`（`9b20ca6`）合入 50 Hz 的特性（`origin/F1_X1method_50hz` = `d546ea4`：X 键 constant/gear、站立→行走过渡、walk_diag CSV、data_file_logger），并把 `rl_walk_leg` 改造为 **100 Hz** 模型部署：10 ms 推理、66 帧历史按 20 ms 抽取、模型可整块注释切换的 ONNX+增益配置。
 
-## 1. 四份模型与权重
+## 1. 模型与权重
 
 | YAML 块 | 任务 | iteration | ONNX 文件 | 权重 sha256 | 增益路线 |
 |---|---|---|---|---|---|
@@ -10,10 +10,11 @@
 | `r13_1500` | TASK_20261127_171 | 1500 | `rl_walk_leg_r13_1500.onnx` | `f9122f62…74cba994` | 辨识后 |
 | `r13_2000` | TASK_20261127_171 | 2000 | `rl_walk_leg_r13_2000.onnx` | `50833d48…9b126452` | 辨识后 |
 | `r14_6000` | TASK_20261130_115 | 6000 | `rl_walk_leg_r14_6000.onnx` | `161226c5…2097eb318` | 辨识后 |
+| `r15_A_8500` | TASK_20261203_1144 | 2500（r14 6000 + 2500） | `rl_walk_leg_r15_A_8500.onnx` | `afe27b62…4840ef21` | 辨识后，A 组并联踝限幅 |
 
 - 导出方式：`ActorCriticF1Equivariant.act_inference()`（含镜像对偶平均）整体入图，固定 batch 1，`input float32[1,3102]`（66 帧 × 47，最旧帧在前）、`output float32[1,12]`、opset 11。脚本：`tools/onnx_export/export_f1_equivariant_onnx.py`。
 - 数值对齐（PyTorch vs onnxruntime 1.23.2，34 组输入含全零/±100 边界）：最大绝对差 9.2e-5 ~ 1.8e-4，对应缩放相对差 ≤2e-5；每份 ONNX 旁有 `.export.json` 记录。
-- 血缘提醒：`r13_1500/2000` 属 TASK_20261127_171（该任务余额中断在 3400），其 sidecar 为事后重建、`parent: null`；r13 正式验收权重是 TASK_20261127_488，不在本四模型内。r11 为辨识前物理模型（`identification_sha256: null`）。
+- 血缘提醒：`r13_1500/2000` 属 TASK_20261127_171（该任务余额中断在 3400），其 sidecar 为事后重建、`parent: null`；r13 正式验收权重是 TASK_20261127_488，不在本部署配置内。r11 为辨识前物理模型（`identification_sha256: null`）。
 
 ## 2. 增益与姿态
 
@@ -22,13 +23,13 @@
 | 路线 | Kp | Kd |
 |---|---|---|
 | 辨识前（r11） | `[65, 88, 100, 81, 40, 100]` | `[6.5, 6.5, 13, 6.5, 1.5, 5.5]` |
-| 辨识后（r13/r14） | `[70, 70, 90, 90, 60, 45]` | `[9.5, 9.0, 4.2, 7.0, 4.3, 2.3]` |
+| 辨识后（r13/r14/r15 A） | `[70, 70, 90, 90, 60, 45]` | `[9.5, 9.0, 4.2, 7.0, 4.3, 2.3]` |
 
-`init_state = [-0.28649936, 0, 0, 0.49, -0.20350064, 0]`（四模型共用）；`action_scale 0.5`；obs_scales lin 2 / ang 1 / dof_pos 1 / dof_vel 0.05 / quat 1；`cycle_time 0.7`；`cmd_threshold 0.05`；clip 100/100。
+`init_state = [-0.28649936, 0, 0, 0.49, -0.20350064, 0]`（各模型共用）；`action_scale 0.5`；obs_scales lin 2 / ang 1 / dof_pos 1 / dof_vel 0.05 / quat 1；`cycle_time 0.7`；`cmd_threshold 0.05`；clip 100/100。
 
 ## 3. 切换方法
 
-`src/module/control_module/cfg/rl_x1.yaml`（及 `rl_x1_sim.yaml`）的 `rl_walk_leg` 下有四组模型块，**整块注释切换**：
+`src/module/control_module/cfg/rl_x1.yaml`（及 `rl_x1_sim.yaml`）的 `rl_walk_leg` 下有模型块，**整块注释切换**：
 
 ```yaml
     # --- 组 1: r11_6000（辨识前增益） ---
@@ -36,14 +37,16 @@
     # policy_file: cfg/control_module/policy/rl_walk_leg_r11_6000.onnx
     # stiffness: ...
     ...
-    # --- 组 4: r14_6000（辨识后增益） ---
-    model_label: r14_6000
-    policy_file: cfg/control_module/policy/rl_walk_leg_r14_6000.onnx
+    # --- 组 5: r15_A_8500（并联踝限幅 A） ---
+    model_label: r15_A_8500
+    policy_file: cfg/control_module/policy/rl_walk_leg_r15_A_8500.onnx
     stiffness: ...
     damping: ...
 ```
 
 启用哪组就把该组四行取消注释、把当前组注释掉；安装后 cfg 位于 `build/install/bin/cfg/control_module/`。离线验收可用 `tools/offline_replay/set_model.py --yaml <cfg> --model r14_6000` 自动切换（只改写未注释的有效行）。
+
+真机默认选择 `r15_A_8500`。并联踝联合限幅对 A 和 `r14_6000` 生效，使用部署查表和 `0.07 rad` 余量。仿真仍默认 `r14_6000`，切换到 A 时启用同一限幅。
 
 ## 4. 100 Hz 时序与历史取帧
 
@@ -60,7 +63,7 @@
 ## 5. 滤波
 
 - 串联位置 LPF 与并联踝力矩 LPF 拆成两路独立开关：`lpf_conf.serial_enabled` / `lpf_conf.ankle_enabled`（未配置时继承 `enabled`），并可分别给 `wc/ts` 与 `ankle_wc/ankle_ts`。
-- 四模型配置默认两路全关（100 Hz 训练无显式滤波）。辨识版训练侧踝力矩 7 ms 低通是否上机启用需单独确认；`ankle_wc: 142.857`（≈1/7 ms）仅作开启时的参考值。
+- 真机配置默认两路全关。辨识版训练侧开启了踝力矩 7 ms 低通，`ankle_wc: 142.857`（≈1/7 ms）仅作开启时的参考值。
 
 ## 6. X 键与站走重入（沿用 50 Hz）
 
