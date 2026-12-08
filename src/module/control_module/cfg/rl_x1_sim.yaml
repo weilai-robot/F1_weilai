@@ -4,6 +4,12 @@ use_sim_handles: True
 sub_joy_vel_name: /cmd_vel_limiter      # controller 接收的运动指令
 sub_super29_joy_vel_name: /super_29_joy_vel
 rt_walk_trigger_topic: /super_29_rt_trigger
+rt_walk_conf:
+  wait_seconds: 5.0
+  forward_seconds: 5.0
+  settle_seconds: 8.0
+  forward_speed: 0.60
+  auto_return_stand: false
 sub_imu_data_name: /imu/data            # IMU数据
 sub_joint_state_name: /joint_states     # 关节数据
 pub_joint_cmd_name: /joint_cmd          # 关节控制指令
@@ -323,8 +329,13 @@ controllers:
     feedback_timeout_ms: 100
     imu_conf:
       imu_frame: pelvis
+      gravity_source: quat
       gyro_bias: [0.0, 0.0, 0.0]
       max_tilt_rad: 0.60
+    ankle_guard_conf:
+      enabled: true
+      wall_kp: 300.0
+      wall_kd: 12.0
     command_conf:
       # vx [m/s], vy [m/s], wz [rad/s]
       min: [-0.40, -0.40, -1.00]

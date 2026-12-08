@@ -6,6 +6,12 @@ bind_cpu: 6            # rl_control_pub_thread 绑核（X1 实时优化机 isolc
 sub_joy_vel_name: /cmd_vel_limiter      # controller 接收的运动指令
 sub_super29_joy_vel_name: /super_29_joy_vel
 rt_walk_trigger_topic: /super_29_rt_trigger
+rt_walk_conf:
+  wait_seconds: 5.0
+  forward_seconds: 5.0
+  settle_seconds: 8.0
+  forward_speed: 0.60          # 真机 RT 定时前进速度 [m/s]
+  auto_return_stand: false     # 稳态收敛后保持 super_29 零速主动平衡，按 A 手动回 stand
 sub_imu_data_name: /imu/data            # IMU数据
 sub_joint_state_name: /joint_states     # 关节数据
 sub_actuator_cmd_name: /actuator_cmd    # super_29 诊断记录的电机层指令
@@ -330,8 +336,16 @@ controllers:
     feedback_timeout_ms: 100
     imu_conf:
       imu_frame: torso
+      gravity_source: accel_gyro_filter  # 上位机门控 accel+gyro 重力估计，消除 DCU 四元数假倾角
+      gravity_filter_kp: 1.0
+      gravity_filter_accel_sigma: 0.8
+      gravity_norm: 9.81
       gyro_bias: [0.0, 0.0, 0.0]
       max_tilt_rad: 0.60
+    ankle_guard_conf:
+      enabled: true
+      wall_kp: 300.0
+      wall_kd: 12.0
     command_conf:
       # vx [m/s], vy [m/s], wz [rad/s]
       min: [-0.40, -0.40, -1.00]

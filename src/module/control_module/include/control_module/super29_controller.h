@@ -11,7 +11,9 @@
 #include <onnxruntime/onnxruntime_cxx_api.h>
 
 #include "control_module/controller_base.h"
+#include "control_module/super29_ankle_guard.h"
 #include "control_module/super29_diagnostics.h"
+#include "control_module/super29_imu_filter.h"
 #include "control_module/super29_observation.h"
 
 namespace xyber_x1_infer::rl_control_module {
@@ -21,6 +23,7 @@ class Super29Controller final : public ControllerBase {
   explicit Super29Controller(bool use_sim_handles, int control_frequency);
   void Init(const YAML::Node& cfg) override;
   void RestartController() override;
+  void SetImuData(const sensor_msgs::msg::Imu imu_data) override;
   void SetTransitionStartCommand(const my_ros2_proto::msg::JointCommand& previous,
                                  int32_t control_frequency) override;
   void SetActuatorCommand(std::shared_ptr<const my_ros2_proto::msg::JointCommand> command);
@@ -53,7 +56,10 @@ class Super29Controller final : public ControllerBase {
   std::array<double, kJoints> q_{}, dq_{}, joint_effort_{}, target_{};
   std::array<float, kJoints> action_{};
   std::array<std::size_t, 3> lumbar_{};
+  std::array<std::size_t, 2> left_ankle_{}, right_ankle_{};
   std::array<double, 3> gravity_{}, angular_velocity_{}, gyro_bias_{};
+  Super29GravityFilter gravity_filter_;
+  Super29AnkleGuard ankle_guard_;
   std::array<double, 4> imu_quaternion_{};
   std::array<double, 3> imu_gyro_{}, imu_accel_{};
   std::array<double, 3> command_{}, command_min_{}, command_max_{}, command_slew_{};
@@ -69,7 +75,7 @@ class Super29Controller final : public ControllerBase {
   int tick_{}, handover_tick_{}, handover_steps_{}, lumbar_limit_ticks_{};
   double handover_seconds_{}, max_tilt_rad_{};
   std::chrono::milliseconds command_timeout_{}, feedback_timeout_{};
-  bool torso_imu_{}, started_{}, has_previous_{};
+  bool torso_imu_{}, use_gravity_filter_{}, started_{}, has_previous_{}, logged_imu_check_{};
   Fault fault_{Fault::None};
 
   struct InferenceRequest {

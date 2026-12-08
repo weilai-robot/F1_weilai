@@ -194,8 +194,8 @@ joints:
   kp: 60.0
   kd: 4.3
   effort_limit: 241.875
-  min_position: -0.523599
-  max_position: 0.523599
+  min_position: -0.45
+  max_position: 0.5
   joint_pd_torque: true
 - name: left_ankle_roll_joint
   q0: 0.065
@@ -203,8 +203,8 @@ joints:
   kp: 45.0
   kd: 2.3
   effort_limit: 144.0
-  min_position: -0.523599
-  max_position: 0.523599
+  min_position: -0.4
+  max_position: 0.4
   joint_pd_torque: true
 - name: right_hip_pitch_joint
   q0: 0.011
@@ -248,8 +248,8 @@ joints:
   kp: 60.0
   kd: 4.3
   effort_limit: 241.875
-  min_position: -0.523599
-  max_position: 0.523599
+  min_position: -0.45
+  max_position: 0.5
   joint_pd_torque: true
 - name: right_ankle_roll_joint
   q0: 0.009
@@ -257,8 +257,8 @@ joints:
   kp: 45.0
   kd: 2.3
   effort_limit: 144.0
-  min_position: -0.523599
-  max_position: 0.523599
+  min_position: -0.4
+  max_position: 0.4
   joint_pd_torque: true
 actor_sha256: 48651416aa21e18ba800194b7e90fc56f7eeae8cc0c70862c9bb9d87d617a05e
 onnx_sha256: a5392c4e7553ac47c28c1e3913487b607b3d3c59965e0b09a9c8f97cfe4ef963

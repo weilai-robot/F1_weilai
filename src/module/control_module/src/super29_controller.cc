@@ -92,6 +92,21 @@ void Super29Controller::Init(const YAML::Node& cfg) {
     }
     lumbar_[i] = it - joint_names_.begin();
   }
+  // 定位左右并联脚踝关节索引，供目标耦合包络与 1 kHz 边界软墙保护使用。
+  const auto find_joint = [this](const char* target_name) -> std::size_t {
+    const auto it = std::find(joint_names_.begin(), joint_names_.end(), target_name);
+    if (it == joint_names_.end()) {
+      throw std::runtime_error(std::string("super_29: missing joint ") + target_name);
+    }
+    return static_cast<std::size_t>(it - joint_names_.begin());
+  };
+  left_ankle_ = {find_joint("left_ankle_pitch_joint"), find_joint("left_ankle_roll_joint")};
+  right_ankle_ = {find_joint("right_ankle_pitch_joint"), find_joint("right_ankle_roll_joint")};
+  for (const auto idx : {left_ankle_[0], left_ankle_[1], right_ankle_[0], right_ankle_[1]}) {
+    if (!joints_[idx].torque) {
+      throw std::runtime_error("super_29: ankle joints must use joint_pd_torque");
+    }
+  }
   for (auto* values : {&joint_state_data_.position, &joint_state_data_.velocity,
                        &joint_state_data_.effort, &output_.position, &output_.velocity,
                        &output_.effort, &output_.stiffness, &output_.damping}) {
@@ -108,6 +123,49 @@ void Super29Controller::Init(const YAML::Node& cfg) {
   torso_imu_ = frame == "torso";
   gyro_bias_ = ReadArray<3>(imu, "gyro_bias");
   max_tilt_rad_ = imu["max_tilt_rad"].as<double>();
+  // 解析重力投影来源：真机默认使用上位机门控 accel+gyro 滤波，仿真可使用 quat。
+  const std::string gravity_source =
+      imu["gravity_source"] ? imu["gravity_source"].as<std::string>() : "quat";
+  if (gravity_source != "quat" && gravity_source != "accel_gyro_filter") {
+    throw std::runtime_error("super_29: gravity_source must be quat or accel_gyro_filter");
+  }
+  use_gravity_filter_ = gravity_source == "accel_gyro_filter";
+  Super29GravityFilter::Config filter_cfg;
+  if (imu["gravity_filter_kp"]) {
+    filter_cfg.kp = imu["gravity_filter_kp"].as<double>();
+  }
+  if (imu["gravity_filter_accel_sigma"]) {
+    filter_cfg.accel_sigma = imu["gravity_filter_accel_sigma"].as<double>();
+  }
+  if (imu["gravity_norm"]) {
+    filter_cfg.gravity_norm = imu["gravity_norm"].as<double>();
+  }
+  if (!std::isfinite(filter_cfg.kp) || filter_cfg.kp < 0.0 ||
+      !std::isfinite(filter_cfg.accel_sigma) || filter_cfg.accel_sigma <= 0.0 ||
+      !std::isfinite(filter_cfg.gravity_norm) || filter_cfg.gravity_norm <= 1.0) {
+    throw std::runtime_error("super_29: invalid gravity filter configuration");
+  }
+  gravity_filter_.Configure(filter_cfg);
+  gravity_filter_.Reset();
+
+  // 解析并联脚踝安全包络与 1 kHz 边界软墙参数。
+  Super29AnkleGuard::Config ankle_cfg;
+  if (const auto guard = cfg["ankle_guard_conf"]) {
+    if (guard["enabled"]) {
+      ankle_cfg.enabled = guard["enabled"].as<bool>();
+    }
+    if (guard["wall_kp"]) {
+      ankle_cfg.wall_kp = guard["wall_kp"].as<double>();
+    }
+    if (guard["wall_kd"]) {
+      ankle_cfg.wall_kd = guard["wall_kd"].as<double>();
+    }
+  }
+  if (!std::isfinite(ankle_cfg.wall_kp) || ankle_cfg.wall_kp < 0.0 ||
+      !std::isfinite(ankle_cfg.wall_kd) || ankle_cfg.wall_kd < 0.0) {
+    throw std::runtime_error("super_29: invalid ankle_guard_conf");
+  }
+  ankle_guard_.Configure(ankle_cfg);
   const auto command = cfg["command_conf"];
   command_min_ = ReadArray<3>(command, "min");
   command_max_ = ReadArray<3>(command, "max");
@@ -129,6 +187,8 @@ void Super29Controller::Init(const YAML::Node& cfg) {
   Ort::SessionOptions options;
   options.SetInterOpNumThreads(1);
   options.SetIntraOpNumThreads(1);
+  // 禁止 ORT 线程自旋，避免与实时控制核争抢 CPU。
+  options.AddConfigEntry("session.intra_op.allow_spinning", "0");
   ort_env_ = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "super_29");
   const auto path = cfg["onnx_conf"]["policy_file"].as<std::string>();
   session_ = std::make_unique<Ort::Session>(*ort_env_, path.c_str(), options);
@@ -154,18 +214,43 @@ void Super29Controller::Init(const YAML::Node& cfg) {
     AIMRT_ERROR("super_29 cannot start diagnostics: {}", error.what());
   }
   inference_worker_ = std::jthread([this](std::stop_token stop) { InferenceLoop(stop); });
-  AIMRT_INFO("Loaded super_29: 29 joints, five proprio frames, 50 Hz, IMU frame {}", frame);
+  AIMRT_INFO(
+      "Loaded super_29: 29 joints, five proprio frames, 50 Hz, IMU frame {}, gravity_source {}, "
+      "ankle_guard {}",
+      frame, gravity_source, ankle_cfg.enabled ? "on" : "off");
+}
+
+void Super29Controller::SetImuData(const sensor_msgs::msg::Imu imu_data) {
+  const auto now = Clock::now();
+  std::lock_guard<std::shared_mutex> lock(imu_mutex_);
+  imu_data_ = imu_data;
+  imu_received_ = now;
+  // 在 stand 等前置模式中持续更新门控重力估计器，保证切入 super_29 时零偏置且无跳变。
+  const Eigen::Vector3d gyro(imu_data.angular_velocity.x - gyro_bias_[0],
+                             imu_data.angular_velocity.y - gyro_bias_[1],
+                             imu_data.angular_velocity.z - gyro_bias_[2]);
+  const Eigen::Vector3d accel(imu_data.linear_acceleration.x,
+                              imu_data.linear_acceleration.y,
+                              imu_data.linear_acceleration.z);
+  gravity_filter_.Update(gyro, accel, now);
 }
 
 void Super29Controller::RestartController() {
-  std::lock_guard lock(joy_mutex_);
-  command_received_ = {};
+  {
+    std::lock_guard lock(joy_mutex_);
+    command_received_ = {};
+  }
+  {
+    std::lock_guard lock(inference_mutex_);
+    pending_inference_.reset();
+    completed_inference_.reset();
+  }
   history_.Reset();
   command_.fill(0.0);
   automatic_forward_.reset();
   action_.fill(0.0f);
   tick_ = handover_tick_ = handover_steps_ = lumbar_limit_ticks_ = 0;
-  started_ = has_previous_ = false;
+  started_ = has_previous_ = logged_imu_check_ = false;
   ++generation_;
   diagnostics_started_ = Clock::now();
   diagnostics_start_ns_ = UnixTimeNs();
@@ -208,6 +293,8 @@ void Super29Controller::SetActuatorState(std::shared_ptr<const sensor_msgs::msg:
 bool Super29Controller::ReadFeedback(Clock::time_point now) {
   Eigen::Quaterniond orientation;
   Eigen::Vector3d gyro;
+  Eigen::Vector3d filtered_gravity(0.0, 0.0, -1.0);
+  bool filtered_valid = false;
   {
     std::shared_lock lock(imu_mutex_);
     if (imu_received_ == Clock::time_point{} || now - imu_received_ > feedback_timeout_) {
@@ -221,9 +308,19 @@ bool Super29Controller::ReadFeedback(Clock::time_point now) {
     imu_accel_ = {accel.x, accel.y, accel.z};
     orientation = Eigen::Quaterniond(quat.w, quat.x, quat.y, quat.z);
     gyro = Eigen::Vector3d(w.x - gyro_bias_[0], w.y - gyro_bias_[1], w.z - gyro_bias_[2]);
+    filtered_valid = gravity_filter_.Valid();
+    filtered_gravity = gravity_filter_.Gravity();
   }
   const double norm = orientation.norm();
-  if (!std::isfinite(norm) || norm < 0.5 || !gyro.allFinite()) {
+  const bool quat_valid = std::isfinite(norm) && norm >= 0.5;
+  if (!gyro.allFinite()) {
+    return false;
+  }
+  if (use_gravity_filter_) {
+    if (!filtered_valid || !filtered_gravity.allFinite()) {
+      return false;
+    }
+  } else if (!quat_valid) {
     return false;
   }
   {
@@ -240,8 +337,30 @@ bool Super29Controller::ReadFeedback(Clock::time_point now) {
     std::copy_n(joint_state_data_.velocity.begin(), kJoints, dq_.begin());
     std::copy_n(joint_state_data_.effort.begin(), kJoints, joint_effort_.begin());
   }
-  orientation.coeffs() /= norm;
-  Eigen::Vector3d gravity = orientation.conjugate() * Eigen::Vector3d(0.0, 0.0, -1.0);
+  Eigen::Vector3d quat_gravity(0.0, 0.0, -1.0);
+  if (quat_valid) {
+    orientation.coeffs() /= norm;
+    quat_gravity = orientation.conjugate() * Eigen::Vector3d(0.0, 0.0, -1.0);
+  }
+  Eigen::Vector3d gravity = use_gravity_filter_ ? filtered_gravity : quat_gravity;
+  if (!logged_imu_check_) {
+    logged_imu_check_ = true;
+    constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
+    const double use_pitch = std::atan2(gravity.x(), -gravity.z()) * kRadToDeg;
+    const double use_roll = std::atan2(-gravity.y(), -gravity.z()) * kRadToDeg;
+    if (quat_valid) {
+      const double q_pitch = std::atan2(quat_gravity.x(), -quat_gravity.z()) * kRadToDeg;
+      const double q_roll = std::atan2(-quat_gravity.y(), -quat_gravity.z()) * kRadToDeg;
+      AIMRT_INFO(
+          "super_29 entry IMU ({}): used(pitch={:+.2f}deg, roll={:+.2f}deg) vs "
+          "raw_quat(pitch={:+.2f}deg, roll={:+.2f}deg)",
+          use_gravity_filter_ ? "accel_gyro_filter" : "quat",
+          use_pitch, use_roll, q_pitch, q_roll);
+    } else {
+      AIMRT_INFO("super_29 entry IMU ({}): used(pitch={:+.2f}deg, roll={:+.2f}deg)",
+                 use_gravity_filter_ ? "accel_gyro_filter" : "quat", use_pitch, use_roll);
+    }
+  }
   if (torso_imu_) {
     // F1 uses +Z yaw, -X roll and +Y pitch, in that order.
     const Eigen::AngleAxisd yaw(q_[lumbar_[0]], Eigen::Vector3d::UnitZ());
@@ -396,6 +515,9 @@ void Super29Controller::InferenceLoop(std::stop_token stop) {
         raw_targets[i] = joint.q0 + joint.scale * result.actions[i];
         result.target[i] = std::clamp(raw_targets[i], joint.lower, joint.upper);
       }
+      // 施加脚踝宽松目标限幅（物理奇异/越表保护由 1 kHz 实测耦合软墙负责）。
+      ankle_guard_.ClampTarget(result.target[left_ankle_[0]], result.target[left_ankle_[1]]);
+      ankle_guard_.ClampTarget(result.target[right_ankle_[0]], result.target[right_ankle_[1]]);
     }
     {
       std::lock_guard result_lock(inference_mutex_);
@@ -484,6 +606,18 @@ my_ros2_proto::msg::JointCommand Super29Controller::GetJointCmdData() {
   if (started_ && fault_ == Fault::None && has_previous_ && handover_tick_ < handover_steps_) {
     blend = static_cast<double>(++handover_tick_) / handover_steps_;
   }
+  // 1 kHz 并联脚踝边界软墙：正常步行区间内为 0，仅在实测角度迫近奇异/越表区时回推。
+  std::array<double, kJoints> ankle_wall_effort{};
+  if (fault_ == Fault::None && started_ && ankle_guard_.Enabled()) {
+    const auto [lp_tau, lr_tau] = ankle_guard_.SoftWallTorque(
+        q_[left_ankle_[0]], dq_[left_ankle_[0]], q_[left_ankle_[1]], dq_[left_ankle_[1]]);
+    const auto [rp_tau, rr_tau] = ankle_guard_.SoftWallTorque(
+        q_[right_ankle_[0]], dq_[right_ankle_[0]], q_[right_ankle_[1]], dq_[right_ankle_[1]]);
+    ankle_wall_effort[left_ankle_[0]] = lp_tau;
+    ankle_wall_effort[left_ankle_[1]] = lr_tau;
+    ankle_wall_effort[right_ankle_[0]] = rp_tau;
+    ankle_wall_effort[right_ankle_[1]] = rr_tau;
+  }
   for (std::size_t i = 0; i < kJoints; ++i) {
     const auto& joint = joints_[i];
     output_.position[i] = joint.q0;
@@ -496,8 +630,9 @@ my_ros2_proto::msg::JointCommand Super29Controller::GetJointCmdData() {
       }
     } else if (fault_ == Fault::None && started_) {
       if (joint.torque) {
-        output_.effort[i] = std::clamp(joint.kp * (target_[i] - q_[i]) - joint.kd * dq_[i],
-                                       -joint.effort, joint.effort);
+        output_.effort[i] = std::clamp(
+            joint.kp * (target_[i] - q_[i]) - joint.kd * dq_[i] + ankle_wall_effort[i],
+            -joint.effort, joint.effort);
       } else {
         output_.position[i] = target_[i];
         output_.stiffness[i] = joint.kp;

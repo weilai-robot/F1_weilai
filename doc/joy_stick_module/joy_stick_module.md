@@ -22,7 +22,7 @@ Note: During simulation, first switch the robot to ZERO state, then click reset 
 
 In `super_29`, hold **LB** and push the left stick forward past the dead zone. The forward target increases linearly from **0.30 m/s** to **0.60 m/s** as stick travel increases. Centering the stick sets the forward target to zero. Releasing **LB** sets all three targets to zero.
 
-From `stand`, press **RT** once to run the timed `super_29` walk. The controller commands zero for 5 seconds, commands 0.60 m/s forward for 5 seconds, then commands zero for 8 seconds before returning to `stand`. Release RT before triggering another run. Press **A** to return to `stand` early or **START** to switch to `idle`.
+From `stand`, press **RT** once to run the timed `super_29` walk. By default the controller commands zero for 5 seconds, commands `rt_walk_conf.forward_speed` (default 0.60 m/s) forward for 5 seconds, then commands zero for 8 seconds and holds active-balancing zero-command stand in `super_29` (instead of automatically switching to open-loop `stand`). Release RT before triggering another run. Press **A** to return to `stand` or **START** to switch to `idle`.
 
 Status description:
 

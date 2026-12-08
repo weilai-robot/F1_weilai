@@ -186,6 +186,34 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
           throw std::runtime_error("RT walk requires the super_29 controller");
         }
         rt_walk_controller_ = super29;
+        // 解析可选的 RT 定时行走参数（前进速度、各阶段时长及结束后是否自动回 stand）。
+        Super29RtWalk::Config rt_cfg;
+        if (const auto rt_node = cfg_node["rt_walk_conf"]) {
+          if (rt_node["wait_seconds"]) rt_cfg.wait_seconds = rt_node["wait_seconds"].as<double>();
+          if (rt_node["forward_seconds"]) {
+            rt_cfg.forward_seconds = rt_node["forward_seconds"].as<double>();
+          }
+          if (rt_node["settle_seconds"]) {
+            rt_cfg.settle_seconds = rt_node["settle_seconds"].as<double>();
+          }
+          if (rt_node["forward_speed"]) {
+            rt_cfg.forward_speed_mps = rt_node["forward_speed"].as<double>();
+          }
+          if (rt_node["auto_return_stand"]) {
+            rt_cfg.auto_return_stand = rt_node["auto_return_stand"].as<bool>();
+          }
+        }
+        if (!(rt_cfg.wait_seconds >= 0.0 && rt_cfg.forward_seconds >= 0.0 &&
+              rt_cfg.settle_seconds >= 0.0 && rt_cfg.forward_speed_mps >= 0.0 &&
+              rt_cfg.forward_speed_mps <= 0.60)) {
+          throw std::runtime_error("Invalid rt_walk_conf parameters");
+        }
+        rt_walk_.Configure(rt_cfg);
+        AIMRT_INFO(
+            "super_29 RT walk configured: wait={:.1f}s, forward={:.1f}s @ {:.2f}m/s, "
+            "settle={:.1f}s, auto_return_stand={}",
+            rt_cfg.wait_seconds, rt_cfg.forward_seconds, rt_cfg.forward_speed_mps,
+            rt_cfg.settle_seconds, rt_cfg.auto_return_stand ? "true" : "false");
         subs_.push_back(core_.GetChannelHandle().GetSubscriber(cfg_node["rt_walk_trigger_topic"].as<std::string>()));
         ret &= aimrt::channel::Subscribe<std_msgs::msg::Float32>(subs_.back(),
             [this](const std::shared_ptr<const std_msgs::msg::Float32>& msg) {
@@ -300,9 +328,15 @@ bool ControlModule::MainLoop() {
           rt_walk_.Start(now);
           AIMRT_INFO("super_29: RT walk started");
         }
-        if (rt_walk_.Update(now, rt_connected, rt_walk_controller_->ReadyForRtWalk()) &&
-            apply_event("/stand_mode")) {
+        const auto rt_action =
+            rt_walk_.Update(now, rt_connected, rt_walk_controller_->ReadyForRtWalk());
+        if (rt_action == Super29RtWalk::Action::ReturnStand) {
+          if (apply_event("/stand_mode")) {
+            rt_walk_.Cancel();
+          }
+        } else if (rt_action == Super29RtWalk::Action::FinishHold) {
           rt_walk_.Cancel();
+          AIMRT_INFO("super_29: RT walk finished, holding super_29 zero-command stand");
         }
         rt_walk_controller_->SetAutomaticForward(rt_walk_.ForwardCommand());
       }

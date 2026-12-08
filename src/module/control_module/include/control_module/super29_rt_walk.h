@@ -40,38 +40,56 @@ class Super29RtWalk {
  public:
   using Clock = std::chrono::steady_clock;
 
+  // RT 定时前进流程参数（支持由 YAML 配置，默认完成后保持在 super_29 主动平衡站立）。
+  struct Config {
+    double wait_seconds{5.0};
+    double forward_seconds{5.0};
+    double settle_seconds{8.0};
+    double forward_speed_mps{0.60};
+    bool auto_return_stand{false};
+  };
+
+  enum class Action { None, FinishHold, ReturnStand };
+
+  void Configure(const Config& config) { config_ = config; }
+  const Config& GetConfig() const { return config_; }
+
   void Start(Clock::time_point now) { Enter(Phase::Waiting, now); }
   void Cancel() { phase_ = Phase::Inactive; }
   bool Active() const { return phase_ != Phase::Inactive; }
 
-  // Continue through the ordinary zero-command slew before changing controllers.
-  bool Update(Clock::time_point now, bool joystick_connected, bool policy_ready) {
+  // 在零速稳态收敛后再结束 RT 流程，避免高速中突切模式或盲切开环 stand 跌倒。
+  Action Update(Clock::time_point now, bool joystick_connected, bool policy_ready) {
+    const double elapsed = std::chrono::duration<double>(now - phase_started_).count();
     switch (phase_) {
       case Phase::Inactive:
         break;
       case Phase::Waiting:
         if (!joystick_connected) {
           Enter(Phase::Settling, now);
-        } else if (now - phase_started_ >= std::chrono::seconds(5)) {
+        } else if (elapsed >= config_.wait_seconds) {
           Enter(policy_ready ? Phase::Forward : Phase::Settling, now);
         }
         break;
       case Phase::Forward:
-        if (!joystick_connected || !policy_ready || now - phase_started_ >= std::chrono::seconds(5)) {
+        if (!joystick_connected || !policy_ready || elapsed >= config_.forward_seconds) {
           Enter(Phase::Settling, now);
         }
         break;
       case Phase::Settling:
-        return policy_ready && now - phase_started_ >= std::chrono::seconds(8);
+        if (policy_ready && elapsed >= config_.settle_seconds) {
+          return config_.auto_return_stand ? Action::ReturnStand : Action::FinishHold;
+        }
+        break;
     }
-    return false;
+    return Action::None;
   }
 
   std::optional<double> ForwardCommand() const {
     if (!Active()) {
       return std::nullopt;
     }
-    return phase_ == Phase::Forward ? 0.60 : 0.0;
+    return phase_ == Phase::Forward ? config_.forward_speed_mps : 0.0;
   }
 
  private:
@@ -82,6 +100,7 @@ class Super29RtWalk {
     phase_started_ = now;
   }
 
+  Config config_{};
   Phase phase_{Phase::Inactive};
   Clock::time_point phase_started_{};
 };
