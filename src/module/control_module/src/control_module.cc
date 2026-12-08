@@ -68,7 +68,7 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
         // printf("controller: %s\n", controller_name.c_str());
 
         if (controller_name.substr(0, 3) == "rl_") {
-          controller_map_[controller_name] = std::make_shared<RLController>(use_sim_handles_);
+          controller_map_[controller_name] = std::make_shared<RLController>(use_sim_handles_, freq_);
         } else if (controller_name.substr(0, 3) == "pd_") {
           controller_map_[controller_name] = std::make_shared<PDController>(use_sim_handles_);
         } else {

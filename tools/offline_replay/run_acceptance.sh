@@ -36,7 +36,7 @@ rm -rf "$BIN/test_logs/data_csv"
 mkdir -p "$OUTROOT"
 cp "$TOOLS/replay_100hz.yaml" "$BIN/cfg/replay_100hz.yaml"
 
-for MODEL in r11_6000 r13_1500 r13_2000 r14_6000 r15_A_8500; do
+for MODEL in r11_6000 r13_1500 r13_2000 r14_6000 r15_A_8500 r18_7500; do
   DIR="$OUTROOT/$MODEL"
   rm -rf "$DIR"; mkdir -p "$DIR" "$DIR/diag" "$DIR/tm"
   "$PY" "$TOOLS/set_model.py" --yaml "$BIN/cfg/control_module/rl_x1.yaml" --model "$MODEL" || exit 1

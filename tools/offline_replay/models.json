@@ -38,5 +38,13 @@
   "policy_file": "cfg/control_module/policy/rl_walk_leg_r15_A_8500.onnx",
   "stiffness": [70.0, 70.0, 90.0, 90.0, 60.0, 45.0],
   "damping": [9.5, 9.0, 4.2, 7.0, 4.3, 2.3]
+ },
+ "r18_7500": {
+  "task": "exp-20261207-002",
+  "iteration": 1500,
+  "route": "identified",
+  "policy_file": "cfg/control_module/policy/rl_walk_leg_r18_7500.onnx",
+  "stiffness": [70.0, 70.0, 90.0, 90.0, 60.0, 45.0],
+  "damping": [9.5, 9.0, 4.2, 7.0, 4.3, 2.3]
  }
 }

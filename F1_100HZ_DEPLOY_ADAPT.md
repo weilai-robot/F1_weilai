@@ -11,6 +11,7 @@
 | `r13_2000` | TASK_20261127_171 | 2000 | `rl_walk_leg_r13_2000.onnx` | `50833d48…9b126452` | 辨识后 |
 | `r14_6000` | TASK_20261130_115 | 6000 | `rl_walk_leg_r14_6000.onnx` | `161226c5…2097eb318` | 辨识后 |
 | `r15_A_8500` | TASK_20261203_1144 | 2500（r14 6000 + 2500） | `rl_walk_leg_r15_A_8500.onnx` | `afe27b62…4840ef21` | 辨识后，A 组并联踝限幅 |
+| `r18_7500` | exp-20261207-002 | 1500（r14 6000 + 1500） | `rl_walk_leg_r18_7500.onnx` | `3764ea7c…b446f0` | 辨识后，R18 低抬脚 |
 
 - 导出方式：`ActorCriticF1Equivariant.act_inference()`（含镜像对偶平均）整体入图，固定 batch 1，`input float32[1,3102]`（66 帧 × 47，最旧帧在前）、`output float32[1,12]`、opset 11。脚本：`tools/onnx_export/export_f1_equivariant_onnx.py`。
 - 数值对齐（PyTorch vs onnxruntime 1.23.2，34 组输入含全零/±100 边界）：最大绝对差 9.2e-5 ~ 1.8e-4，对应缩放相对差 ≤2e-5；每份 ONNX 旁有 `.export.json` 记录。
@@ -23,7 +24,7 @@
 | 路线 | Kp | Kd |
 |---|---|---|
 | 辨识前（r11） | `[65, 88, 100, 81, 40, 100]` | `[6.5, 6.5, 13, 6.5, 1.5, 5.5]` |
-| 辨识后（r13/r14/r15 A） | `[70, 70, 90, 90, 60, 45]` | `[9.5, 9.0, 4.2, 7.0, 4.3, 2.3]` |
+| 辨识后（r13/r14/r15 A/r18） | `[70, 70, 90, 90, 60, 45]` | `[9.5, 9.0, 4.2, 7.0, 4.3, 2.3]` |
 
 `init_state = [-0.28649936, 0, 0, 0.49, -0.20350064, 0]`（各模型共用）；`action_scale 0.5`；obs_scales lin 2 / ang 1 / dof_pos 1 / dof_vel 0.05 / quat 1；`cycle_time 0.7`；`cmd_threshold 0.05`；clip 100/100。
 
@@ -37,16 +38,16 @@
     # policy_file: cfg/control_module/policy/rl_walk_leg_r11_6000.onnx
     # stiffness: ...
     ...
-    # --- 组 5: r15_A_8500（并联踝限幅 A） ---
-    model_label: r15_A_8500
-    policy_file: cfg/control_module/policy/rl_walk_leg_r15_A_8500.onnx
+    # --- 组 6: r18_7500（R18 低抬脚） ---
+    model_label: r18_7500
+    policy_file: cfg/control_module/policy/rl_walk_leg_r18_7500.onnx
     stiffness: ...
     damping: ...
 ```
 
 启用哪组就把该组四行取消注释、把当前组注释掉；安装后 cfg 位于 `build/install/bin/cfg/control_module/`。离线验收可用 `tools/offline_replay/set_model.py --yaml <cfg> --model r14_6000` 自动切换（只改写未注释的有效行）。
 
-真机默认选择 `r15_A_8500`。并联踝联合限幅对 A 和 `r14_6000` 生效，使用部署查表和 `0.07 rad` 余量。仿真仍默认 `r14_6000`，切换到 A 时启用同一限幅。
+真机默认选择 `r18_7500`，`ankle_target_limit.enabled: false` 关闭上层踝目标角联合投影。改为 `true` 时对当前选中的模型开启，使用部署查表和 `margin_rad: 0.07`。驱动层反馈查表和故障保护独立生效。仿真默认选择 `r14_6000`，未显式配置 `enabled` 时仍按 `model_labels` 对 A 生效。
 
 ## 4. 100 Hz 时序与历史取帧
 
@@ -94,12 +95,12 @@
 
 ### 8.1 ONNX 输入 `.bin` 记录（`tm_obs_input`，与 X1 同格式）
 
-- 内容：每次推理把**实际送入 ONNX 的输入**（历史抽帧+裁剪完成后的 `observations_`）按帧追加到 `test_logs/data_csv/t_m/tm_obs_input_<时间戳>_<纳秒>.bin`；裸 `float32`、无表头，帧长按实际输入长度分配（四模型 66×47=3102 → 12,408 B/帧）。
-- 会话：进入行走（会话开始）记录，退出行走或满 10 s（100 Hz 下 1,000 帧）收尾；重新进入新建文件。`.bin` 与 `walk_diag` CSV 的计数和关闭条件独立，写盘失败只打日志。会话号在状态切换时（MainLoop 控制线程）切换，`EnqueueTmFrame()` 接收会话号并记录本会话 `attempted`（每拍尝试）与 `dropped`（环形缓冲满）；采样开始前为结算预留独立队列位置；达到上限、退出行走或进程正常退出时发布最终计数。后台排空该会话的帧后结算。结束队列满时只跳过该会话的 .bin 采样，并在后台报告 session_queue_full。
+- 内容：每个控制拍将**最近一次实际送入 ONNX 的输入**（历史抽帧和裁剪后的 `observations_`）按帧追加到 `test_logs/data_csv/t_m/tm_obs_input_<时间戳>_<纳秒>.bin`；裸 `float32`、无表头，帧长按实际输入长度分配（66×47=3102 → 12,408 B/帧）。CSV 和 BIN 按 1 kHz 同步采样，文件名纳秒后缀取自第一帧采样时刻。CSV 的 `sample_index` 从会话首拍的 0 开始，`policy_inference=1` 标记 100 Hz 推理拍。BIN 在非推理拍记录上一次输入的原始 float32 字节。
+- 会话：进入行走（会话开始）记录，退出行走或满 10 s（1 kHz 下 10,000 个采样拍，无丢帧时 124,080,000 B）收尾；重新进入新建文件。真机 CSV 上限为 15 s（15,000 个采样拍）。`.bin` 与 `walk_diag` CSV 的计数和关闭条件独立，写盘失败只打日志。会话号在状态切换时（MainLoop 控制线程）切换，`EnqueueTmFrame()` 接收会话号并记录本会话 `attempted`（每拍尝试）与 `dropped`（环形缓冲满）；采样开始前为结算预留独立队列位置；达到上限、退出行走或进程正常退出时发布最终计数。后台排空该会话的帧后结算。结束队列满时只跳过该会话的 .bin 采样，并在后台报告 session_queue_full。
 - 完整性：每个会话输出一条 `[tm_obs_input] finished|INCOMPLETE file=… session_id=… attempted=… written=… dropped=… reason=…` 日志（打开失败为 `open_failed`，整段无帧为 `no_frames`）。验收仅在该行 `finished`、`dropped=0`、`attempted==written` 且文件字节数 `==written×12,408` 时，才把 `.bin` 用于连续逐帧对齐；否则标 `INCOMPLETE`，控制线程照常运行。
-- 验收：四模型回放 `stand → walk → stand → walk` 各生成两份 `.bin`；`analyze_replay_acceptance.py` 先过上述完整性门，再逐帧重建期望输入（由 `walk_diag` 列复原 47 维原始 obs，按 stride 2 组 66 帧窗口并 clip）与 `.bin` 逐元素比对。丢帧/失败路径可用 `F1_TM_TEST_STALL_MS=<毫秒>`（默认 0 关闭）在新会话开文件前暂停 `.bin` 排空（`walk_diag` 不受影响）来复现；打开失败可用只读 `test_logs/data_csv/t_m` 复现。
+- 验收：回放 `stand → walk → stand → walk` 各生成两份 `.bin`；`analyze_replay_acceptance.py` 先过上述完整性门，再用 `walk_diag` 推理拍复原 47 维原始 obs，按 stride 2 组 66 帧窗口并 clip，与 `.bin` 逐帧比对，同时核对非推理拍的输入是否与上一推理拍字节一致。丢帧/失败路径可用 `F1_TM_TEST_STALL_MS=<毫秒>`（默认 0 关闭）在新会话开文件前暂停 `.bin` 排空（`walk_diag` 不受影响）来复现；打开失败可用只读 `test_logs/data_csv/t_m` 复现。
 
-结果（2026-12-02，四模型全部 `pass`）：
+历史结果（2026-12-02，日志按 100 Hz 采样时四模型全部 `pass`）：
 
 | 检查项 | r11_6000 | r13_1500 | r13_2000 | r14_6000 |
 |---|---|---|---|---|

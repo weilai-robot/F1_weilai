@@ -26,7 +26,7 @@ enum class JoystickCmdSource { kUnknown, kConstant, kGear };
 
 class RLController : public ControllerBase {
  public:
-  RLController(const bool use_sim_handles);
+  RLController(bool use_sim_handles, int control_frequency);
   ~RLController() override;
 
   void Init(const YAML::Node &cfg_node) override;
@@ -58,8 +58,9 @@ class RLController : public ControllerBase {
   void FinalizeTmLogging(const TmSessionEnd &end);
   bool EnqueueDiagFrame(const my_ros2_proto::msg::JointCommand &cmd,
                         const std::unordered_map<std::string, int> &joint_indices,
-                        JoystickCmdSource joystick_cmd_source);
-  bool EnqueueTmFrame(uint64_t session_id);
+                        JoystickCmdSource joystick_cmd_source, uint64_t session_id,
+                        int64_t timestamp_ns);
+  bool EnqueueTmFrame(uint64_t session_id, int64_t timestamp_ns);
   void BeginTmSession(uint64_t session_id);
   void FinishTmSession(const char *reason);
   void ReportTmQueueOverflow();
@@ -120,6 +121,7 @@ class RLController : public ControllerBase {
   // onnx
   std::unique_ptr<Ort::Session> session_ptr_;
   Ort::MemoryInfo memory_info_;
+  const int control_frequency_;
   std::vector<const char *> input_names_;
   std::vector<const char *> output_names_;
   std::vector<std::vector<int64_t>> input_shapes_;
@@ -153,10 +155,12 @@ class RLController : public ControllerBase {
   std::vector<digital_lp_filter<double>> ankle_low_pass_filters_;  // 并联踝力矩 LPF
   std::atomic_bool is_first_frame_{true};
 
-  // ===================== walk_diag CSV（按 50Hz 推理拍采样，后台线程写盘） =====================
+  // ===================== walk_diag CSV（后台线程写盘） =====================
   struct DiagFrame {
     int64_t timestamp_ns{0};
     uint64_t session_id{0};
+    int sample_index{0};
+    bool policy_inference{false};
     JoystickCmdSource joystick_cmd_source{JoystickCmdSource::kUnknown};
     double phase_sin{0.0};
     double phase_cos{0.0};
@@ -208,6 +212,9 @@ class RLController : public ControllerBase {
   bool diag_logging_enabled_{false};
   bool diag_logging_triggered_{false};
   bool diag_pending_frame_{false};
+  bool diag_policy_inference_{false};
+  bool diag_record_every_control_tick_{false};
+  int diag_sample_count_{0};  // 控制线程持有
   uint64_t diag_next_session_{0};  // 控制线程持有
   std::atomic<uint64_t> diag_active_session_{0};
   uint64_t diag_file_session_{0};  // 写盘线程持有

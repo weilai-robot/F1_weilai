@@ -275,7 +275,15 @@ controllers:
     #              70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
     # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
     #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
+    # --- 组 6: r18_7500（R18 低抬脚，r14 6000 + 1500） ---
+    # model_label: r18_7500
+    # policy_file: cfg/control_module/policy/rl_walk_leg_r18_7500.onnx
+    # stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
+    #              70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
+    # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
+    #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
     ankle_target_limit:
+      # enabled: true  # 可显式覆盖 model_labels（false 禁用）
       model_labels: [r15_A_8500]
       map_file: cfg/dcu_driver_module/ankle_f1.yaml
       joint_limit_rad: 0.523599
@@ -287,6 +295,7 @@ controllers:
       cycle_time: 0.7      # 步态周期
       sw_mode: True        # 原地步态是否接受周期波函数
       r31_mode: true       # 步进相位 + 进入/重入清零历史(零前缀)
+      diag_record_every_control_tick: true  # 行走 CSV 与 BIN 按控制周期采样
       diag_max_duration_s: 600
       cmd_timeout_s: 0.25
       cmd_threshold: 0.05
@@ -331,6 +340,7 @@ controllers:
     damping:    [6.0,  3.0,  3.0,   4.0,  2.0,   2.0,  3.0,
                  6.0,  3.0,  3.0,   4.0,  2.0,   2.0,  3.0 ]
     walk_step_conf:
+      diag_record_every_control_tick: true  # 行走 CSV 与 BIN 按控制周期采样
       action_scale: 0.5    # 推理的增量结果，缩放系数
       decimation: 10       # 采样间隔
       cycle_time: 1      # 步态周期

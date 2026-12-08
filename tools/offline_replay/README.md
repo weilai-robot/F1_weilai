@@ -1,19 +1,19 @@
 # Offline replay acceptance (F1 100 Hz)
 
-ControlModule-only replay used to verify the four-model deployment adaptation.
+ControlModule-only replay used to verify the F1 deployment models.
 
 Files:
-- `models.json` — the four model blocks (label, task, iteration, policy file, route gains).
+- `models.json` — the model blocks (label, task, iteration, policy file, route gains).
 - `set_model.py` — switch the active `rl_walk_leg` block in an installed `rl_x1.yaml`
   (rewrites only the uncommented `model_label/policy_file/stiffness/damping` lines).
 - `replay_100hz.yaml` — AimRT runtime config loading only ControlModule over ROS2.
 - `replay_feeder_100hz.py` — publishes `/joint_states`, `/imu/data`, `/cmd_vel_limiter`
   and `/zero_mode` → `/stand_mode` → `/walk_mode` → stand → walk (re-entry);
   captures `/joint_cmd`.
-- `run_acceptance.sh` — loops the four models, runs the app + feeder, collects
+- `run_acceptance.sh` — loops the registered models, runs the app + feeder, collects
   `walk_diag` CSVs (`diag/`) and ONNX input `.bin` (`tm/`) under `replay_out/<model>/`.
 - `analyze_replay_acceptance.py` — gate checks (startup log, gain mapping, 100 Hz
-  cadence, history resets, per-model diag sessions, `tm_obs_input` session-log
+  inference and 1 kHz log cadence, history resets, per-model diag sessions, `tm_obs_input` session-log
   integrity gate, frame count and element-wise match against inputs reconstructed
   from the diag CSV) → `replay_out/acceptance_summary.json`.
 
@@ -25,14 +25,19 @@ python3 tools/offline_replay/analyze_replay_acceptance.py <workspace>/replay_out
 ```
 
 Long-walk cap check (single continuous walk 11.6 s): `.bin` must stop at exactly
-1,000 frames (12,408,000 bytes for the 66×47 float32 window) while `walk_diag`
-keeps recording past frame 1,000:
+10,000 frames (124,080,000 bytes for the 66×47 float32 window) while `walk_diag`
+keeps recording past frame 10,000:
 
 ```bash
 REPLAY_OUT_DIR=<workspace>/replay_out_long \
   bash tools/offline_replay/run_acceptance.sh <workspace> <workspace>/tools/offline_replay long
 python3 tools/offline_replay/analyze_replay_acceptance.py <workspace>/replay_out_long --long
 ```
+
+The 1 kHz CSV and BIN share a timestamp at the start of each walking session.
+CSV `sample_index` counts control ticks and `policy_inference=1` marks a new
+100 Hz ONNX input. Between inferences the BIN repeats the latest ONNX input
+byte for byte. Existing inference-only logs remain readable by the analyzer.
 
 `tm_obs_input` integrity gate: the controller writes one session line per `.bin`,
 e.g. `[tm_obs_input] finished file=... session_id=3 attempted=160 written=160

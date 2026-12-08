@@ -1,0 +1,22 @@
+{
+ "label": "r18_7500",
+ "task": "exp-20261207-002",
+ "iteration": 1500,
+ "checkpoint": "D:\\工作资料\\02机器人\\01F1项目\\oma-runs\\f1-walking-100hz\\.oma\\experiments\\exp-20261207-002\\checkpoints\\model_1500.pt",
+ "checkpoint_sha256": "3764ea7c1b14780388ac76372b24df98733f34571cf42cfba6eb2e9acbd446f0",
+ "onnx": "D:\\工作资料\\02机器人\\01F1项目\\1_deploy_F1_weilai\\src\\module\\control_module\\policy\\rl_walk_leg_r18_7500.onnx",
+ "onnx_sha256": "98441157a234ee1d4bcf498c868377982fedf4854e1339d6985d9f0a02013fa0",
+ "onnx_bytes": 1893954,
+ "opset": 11,
+ "torch_version": "2.6.0+cpu",
+ "onnx_runtime_version": "1.23.2",
+ "verify_samples": 35,
+ "max_abs_diff_torch_vs_onnx": 0.0001220703125,
+ "max_rel_diff_scaled": 0.0000057220458984375,
+ "parent": {
+  "task": "f1_walk_stage1",
+  "iteration": 6000,
+  "sha256": "161226c551f536fd0ee8246469db234c9373d2aa5aeb8c17176b8bb2097eb318"
+ },
+ "recipe": "lowlift_recipe_100hz"
+}

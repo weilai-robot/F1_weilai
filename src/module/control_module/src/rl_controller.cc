@@ -51,9 +51,10 @@ std::string MakeTimestampString() {
 
 }  // namespace
 
-RLController::RLController(const bool use_sim_handles)
+RLController::RLController(bool use_sim_handles, int control_frequency)
     : ControllerBase(use_sim_handles),
-      memory_info_(Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault)) {
+      memory_info_(Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault)),
+      control_frequency_(control_frequency) {
 }
 
 RLController::~RLController() {
@@ -151,13 +152,17 @@ void RLController::Init(const YAML::Node& cfg_node) {
   const auto ankle_limit = cfg_node["ankle_target_limit"];
   bool enable_ankle_target_limit = false;
   if (ankle_limit) {
-    if (const auto labels = ankle_limit["model_labels"]; labels) {
+    if (const auto enabled = ankle_limit["enabled"]; enabled) {
+      enable_ankle_target_limit = enabled.as<bool>();
+    } else if (const auto labels = ankle_limit["model_labels"]; labels) {
       const auto enabled_models = labels.as<std::vector<std::string>>();
       enable_ankle_target_limit =
           std::find(enabled_models.begin(), enabled_models.end(), model_label_) != enabled_models.end();
-    } else {
-      enable_ankle_target_limit = model_label_ == ankle_limit["model_label"].as<std::string>();
+    } else if (const auto label = ankle_limit["model_label"]; label) {
+      enable_ankle_target_limit = model_label_ == label.as<std::string>();
     }
+    std::cerr << "[ankle_target_limit] model=" << model_label_
+              << " enabled=" << enable_ankle_target_limit << std::endl;
   }
   if (enable_ankle_target_limit) {
     if (joint_names_.size() != static_cast<std::size_t>(onnx_conf_.actions_size) ||
@@ -236,13 +241,12 @@ void RLController::Init(const YAML::Node& cfg_node) {
   // ---- walk_diag CSV 初始化（进入 r31 行走触发、后台线程写盘）----
   diag_log_dir_ = "test_logs/data_csv";
   std::filesystem::create_directories(diag_log_dir_);
-  if (cfg_node["walk_step_conf"]["diag_max_duration_s"]) {
-    diag_log_max_count_ = static_cast<int>(
-        cfg_node["walk_step_conf"]["diag_max_duration_s"].as<double>() *
-        (1000 / walk_step_conf_.decimation));
-  } else {
-    diag_log_max_count_ = 600 * (1000 / walk_step_conf_.decimation);  // 兜底 600s
-  }
+  const auto walk_step = cfg_node["walk_step_conf"];
+  diag_record_every_control_tick_ = walk_step["diag_record_every_control_tick"].as<bool>(false);
+  const int sample_frequency = diag_record_every_control_tick_ ? control_frequency_
+      : control_frequency_ / walk_step_conf_.decimation;
+  diag_log_max_count_ = static_cast<int>(walk_step["diag_max_duration_s"].as<double>(600.0) *
+                                         sample_frequency);
   if (cfg_node["walk_step_conf"]["diag_mode"])
     diag_mode_label_ = cfg_node["walk_step_conf"]["diag_mode"].as<std::string>();
   else if (!model_label_.empty())
@@ -272,21 +276,21 @@ void RLController::Init(const YAML::Node& cfg_node) {
     frame.is_parallel.resize(A);
   }
   diag_logging_enabled_ = true;
-  std::cerr << "[walk_diag] max_frames=" << diag_log_max_count_
+  std::cerr << "[walk_diag] sample_hz=" << sample_frequency << " max_frames=" << diag_log_max_count_
             << " dir=" << diag_log_dir_ << std::endl;
 
   // ---- ONNX 输入 .bin 初始化（沿用 X1 tm_obs_input 格式；进入行走触发，至多 10s）----
   // 不在此提前建目录：DataFileLogger::Open 用 error_code 建父目录，
   // 目录不可写/被同名文件占用时只影响 .bin 记录，不阻断控制模块初始化。
   tm_log_dir_ = "test_logs/data_csv/t_m";
-  tm_log_max_count_ = 10 * (1000 / walk_step_conf_.decimation);
+  tm_log_max_count_ = 10 * sample_frequency;
   tm_logging_enabled_ = true;
   const size_t tm_frame_elems = observations_.size();  // 实际输入长度 num_hist*obs_dim，不写死 3102
   tm_ring_.resize(kTmRingCapacity);
   for (auto& frame : tm_ring_) {
     frame.observations.resize(tm_frame_elems);
   }
-  std::cerr << "[tm_obs_input] max_frames=" << tm_log_max_count_
+  std::cerr << "[tm_obs_input] sample_hz=" << sample_frequency << " max_frames=" << tm_log_max_count_
             << " frame_bytes=" << tm_frame_elems * sizeof(float)
             << " dir=" << tm_log_dir_ << std::endl;
   // 故障注入（仅验收用）：新会话开文件前暂停 .bin 排空，复现开文件前丢帧。
@@ -351,6 +355,7 @@ void RLController::SetTransitionStartCommand(
 void RLController::SetLoggingActive(bool active) {
   FinishTmSession("session_end");
   const uint64_t session = active ? ++diag_next_session_ : 0;
+  diag_sample_count_ = 0;
   if (session != 0) BeginTmSession(session);
   diag_active_session_.store(session, std::memory_order_release);
 }
@@ -361,8 +366,22 @@ void RLController::RecordPublishedCommand(
     JoystickCmdSource joystick_cmd_source) {
   if (!diag_pending_frame_) return;
   diag_pending_frame_ = false;
-  if (diag_active_session_.load(std::memory_order_relaxed) != 0) {
-    (void)EnqueueDiagFrame(cmd, joint_indices, joystick_cmd_source);
+  const uint64_t session = diag_active_session_.load(std::memory_order_relaxed);
+  if (session == 0 && tm_sample_session_ == 0) return;
+  const int64_t timestamp_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::system_clock::now().time_since_epoch()).count();
+  if (session != 0 && diag_logging_enabled_ && diag_log_max_count_ > 0) {
+    (void)EnqueueDiagFrame(cmd, joint_indices, joystick_cmd_source, session, timestamp_ns);
+    if (++diag_sample_count_ >= diag_log_max_count_) {
+      diag_active_session_.store(0, std::memory_order_release);
+    }
+  }
+  // 每次尝试均计入上限；两次推理之间记录上次实际输入。
+  if (tm_sample_session_ != 0) {
+    (void)EnqueueTmFrame(tm_sample_session_, timestamp_ns);
+    if (tm_sample_count_ >= static_cast<uint64_t>(tm_log_max_count_)) {
+      FinishTmSession("frame_limit");
+    }
   }
 }
 
@@ -514,7 +533,7 @@ void RLController::DrainTmBuffer(bool allow_test_stall) {
   }
 }
 
-bool RLController::EnqueueTmFrame(uint64_t session_id) {
+bool RLController::EnqueueTmFrame(uint64_t session_id, int64_t timestamp_ns) {
   ++tm_sample_count_;  // 环满同样占用一个采样拍
   const size_t write_idx = tm_write_idx_.load(std::memory_order_relaxed);
   const size_t next_idx = (write_idx + 1) % tm_ring_.size();
@@ -525,8 +544,7 @@ bool RLController::EnqueueTmFrame(uint64_t session_id) {
 
   TmFrame& frame = tm_ring_[write_idx];
   frame.session_id = session_id;
-  frame.timestamp_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
-      std::chrono::system_clock::now().time_since_epoch()).count();
+  frame.timestamp_ns = timestamp_ns;
   std::copy(observations_.begin(), observations_.end(), frame.observations.begin());
   ++tm_frames_enqueued_;
   tm_write_idx_.store(next_idx, std::memory_order_release);
@@ -566,7 +584,7 @@ void RLController::ReportTmQueueOverflow() {
 bool RLController::EnqueueDiagFrame(
     const my_ros2_proto::msg::JointCommand &cmd,
     const std::unordered_map<std::string, int> &joint_indices,
-    JoystickCmdSource joystick_cmd_source) {
+    JoystickCmdSource joystick_cmd_source, uint64_t session_id, int64_t timestamp_ns) {
   const size_t write_idx = diag_write_idx_.load(std::memory_order_relaxed);
   const size_t next_idx = (write_idx + 1) % diag_ring_.size();
   if (next_idx == diag_read_idx_.load(std::memory_order_acquire)) {
@@ -575,10 +593,11 @@ bool RLController::EnqueueDiagFrame(
   }
 
   DiagFrame& frame = diag_ring_[write_idx];
-  frame.session_id = diag_active_session_.load(std::memory_order_relaxed);
+  frame.session_id = session_id;
+  frame.sample_index = diag_sample_count_;
+  frame.policy_inference = diag_policy_inference_;
   frame.joystick_cmd_source = joystick_cmd_source;
-  frame.timestamp_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
-      std::chrono::system_clock::now().time_since_epoch()).count();
+  frame.timestamp_ns = timestamp_ns;
   frame.phase_sin = obs_phase_sin_;
   frame.phase_cos = obs_phase_cos_;
   frame.cmd_linear_x = obs_cmd_linear_x_;
@@ -649,7 +668,9 @@ bool RLController::EnqueueDiagFrame(
 }
 
 void RLController::DrainDiagBuffer() {
-  while (diag_read_idx_.load(std::memory_order_relaxed) != diag_write_idx_.load(std::memory_order_acquire)) {
+  // 只处理进入函数时已入队的帧，让两种日志轮流写盘。
+  const size_t write_idx = diag_write_idx_.load(std::memory_order_acquire);
+  while (diag_read_idx_.load(std::memory_order_relaxed) != write_idx) {
     const size_t read_idx = diag_read_idx_.load(std::memory_order_relaxed);
     const DiagFrame& frame = diag_ring_[read_idx];
 
@@ -707,6 +728,7 @@ void RLController::DrainDiagBuffer() {
         for (const auto& name : diag_file_actuator_names_) {
           header << ",actuator_cmd_effort_" << name << ",actuator_state_effort_" << name;
         }
+        if (diag_record_every_control_tick_) header << ",sample_index,policy_inference";
         if (!diag_logger_.WriteTextLine(header.str())) {
           const bool close_ok = diag_logger_.Close();
           diag_file_actuator_names_.clear();
@@ -766,12 +788,15 @@ void RLController::DrainDiagBuffer() {
         }
         row << "," << cmd_effort << "," << state_effort;
       }
+      if (diag_record_every_control_tick_) {
+        row << "," << frame.sample_index << "," << frame.policy_inference;
+      }
       if (!diag_logger_.WriteTextLine(row.str())) {
         FinalizeDiagLogging("write_error");
       } else {
         ++diag_log_count_;
       }
-      if (diag_logging_triggered_ && diag_log_count_ >= diag_log_max_count_) {
+      if (diag_logging_triggered_ && frame.sample_index + 1 >= diag_log_max_count_) {
         FinalizeDiagLogging("frame_limit");
       }
     }
@@ -790,21 +815,15 @@ void RLController::Update() {
     loop_count_ = 0;
     do_infer = true;
   }
-  if (do_infer || loop_count_ % walk_step_conf_.decimation == 0) {
+  const bool inference_tick = do_infer || loop_count_ % walk_step_conf_.decimation == 0;
+  if (inference_tick) {
     ComputeObservation();
     ComputeActions();
     UpdateAnkleTargets();
-    if (diag_logging_enabled_) {
-      diag_pending_frame_ = true;  // 控制模块发布本拍最终命令后入队
-    }
-    // 仅记录本会话起步的推理拍。最后一次尝试即发布结算，后台排空后关文件。
-    if (tm_sample_session_ != 0) {
-      (void)EnqueueTmFrame(tm_sample_session_);
-      if (tm_sample_count_ >= static_cast<uint64_t>(tm_log_max_count_)) {
-        FinishTmSession("frame_limit");
-      }
-    }
   }
+  // 在 ControlModule 合并并发布本拍命令后，同步采样 CSV 和 BIN。
+  diag_policy_inference_ = inference_tick;
+  diag_pending_frame_ = inference_tick || diag_record_every_control_tick_;
   loop_count_++;
 }
 

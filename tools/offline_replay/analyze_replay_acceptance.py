@@ -38,7 +38,9 @@ QUAT_SCALE = 1.0
 LEG_INIT = [-0.28649936, 0.0, 0.0, 0.49, -0.20350064, 0.0] * 2
 FRAME_ELEMS = OBS_DIM * NUM_HIST          # 3102
 FRAME_BYTES = FRAME_ELEMS * 4             # 12408
-TM_MAX_FRAMES = 1000                      # 每次进入行走 10 s @ 100 Hz
+CONTROL_HZ = 1000
+POLICY_HZ = 100
+TM_DURATION_S = 10
 # 状态切换回调按 1 s 节拍执行（实测最长延迟 ~0.97 s），加 0.3 s 交接过渡：
 # 增益检查从 walk 触发后 1.3 s 起，避开过渡段。
 GAIN_WINDOW_START_MARGIN = 1.3
@@ -65,18 +67,35 @@ def gain_window(series, t0, t1):
     return values
 
 
+def cadence_ms(rows):
+    stamps = [int(row['timestamp_ns']) for row in rows]
+    gaps = [(b - a) / 1e6 for a, b in zip(stamps, stamps[1:])]
+    return (round(statistics.fmean(gaps), 3) if gaps else None,
+            round(sorted(gaps)[max(0, int(0.99 * len(gaps)) - 1)], 3) if gaps else None)
+
+
+def is_control_rate(rows):
+    return bool(rows) and 'policy_inference' in rows[0]
+
+
+def policy_rows(rows):
+    return [row for row in rows if row.get('policy_inference', '1') == '1']
+
+
 def diag_stats(paths):
     sessions = []
     for path in paths:
-        with open(path, encoding='utf-8') as handle:
-            reader = csv.DictReader(handle)
-            rows = list(reader)
-        stamps = [int(row['timestamp_ns']) for row in rows]
-        gaps = [(b - a) / 1e6 for a, b in zip(stamps, stamps[1:])]
-        modes = {row['mode'] for row in rows}
-        sessions.append({'file': path.name, 'rows': len(rows), 'modes': sorted(modes),
-                         'mean_gap_ms': round(statistics.fmean(gaps), 3) if gaps else None,
-                         'p99_gap_ms': round(sorted(gaps)[max(0, int(0.99 * len(gaps)) - 1)], 3) if gaps else None})
+        rows = read_diag_rows(path)
+        mean_gap, p99_gap = cadence_ms(rows)
+        infer_gap, _ = cadence_ms(policy_rows(rows))
+        sample_hz = CONTROL_HZ if is_control_rate(rows) else POLICY_HZ
+        expected_gap = 1000 / sample_hz
+        modes = sorted({row['mode'] for row in rows})
+        sessions.append({'file': path.name, 'rows': len(rows), 'modes': modes,
+                         'sample_hz': sample_hz, 'mean_gap_ms': mean_gap, 'p99_gap_ms': p99_gap,
+                         'policy_mean_gap_ms': infer_gap,
+                         'cadence_ok': mean_gap is not None and 0.85 * expected_gap <= mean_gap <= 1.15 * expected_gap
+                         and infer_gap is not None and 8.5 <= infer_gap <= 11.5})
     return sessions
 
 
@@ -146,8 +165,13 @@ def tm_session_records(log_text):
     return records, errors
 
 
+def filename_timestamp(path):
+    return int(path.stem.rsplit('_', 1)[-1])
+
+
 def tm_check(directory, diag_paths, long_mode, log_text):
-    bins = sorted((directory / 'tm').glob('tm_obs_input_*.bin'))
+    bins = sorted((directory / 'tm').glob('tm_obs_input_*.bin'), key=filename_timestamp)
+    diag_paths = sorted(diag_paths, key=filename_timestamp)
     sessions = []
     records, detail = tm_session_records(log_text)
     if len(bins) != len(diag_paths):
@@ -160,8 +184,19 @@ def tm_check(directory, diag_paths, long_mode, log_text):
         size = bin_path.stat().st_size
         frames = size // FRAME_BYTES
         rows = read_diag_rows(diag_path)
-        raw = raw_obs_from_rows(rows)
-        expect_frames = min(len(rows), TM_MAX_FRAMES)
+        control_rate = is_control_rate(rows)
+        frame_limit = TM_DURATION_S * (CONTROL_HZ if control_rate else POLICY_HZ)
+        expect_frames = min(len(rows), frame_limit)
+        if control_rate:
+            if filename_timestamp(diag_path) != filename_timestamp(bin_path):
+                detail.append(f'{bin_path.name}: CSV and BIN start timestamps differ')
+            if any(int(row['sample_index']) != k for k, row in enumerate(rows[:expect_frames])):
+                detail.append(f'{diag_path.name}: missing CSV samples in the BIN window')
+            decimation = CONTROL_HZ // POLICY_HZ
+            if any(row['policy_inference'] != str(int(k % decimation == 0))
+                   for k, row in enumerate(rows[:expect_frames])):
+                detail.append(f'{diag_path.name}: invalid policy inference markers')
+        raw = raw_obs_from_rows(policy_rows(rows[:expect_frames]))
         record = records.get(bin_path.name)
         # 完整性门（与 rl_controller 收尾日志同口径）：正常关闭、无丢帧、
         # attempted==written、字节数==written×帧字节；不满足则该 .bin 不做逐帧对齐。
@@ -182,21 +217,27 @@ def tm_check(directory, diag_paths, long_mode, log_text):
         count_ok = size == frames * FRAME_BYTES and frames == expect_frames and integrity_ok
         max_err = 0.0
         finite_ok = count_ok and bool(raw) and np.isfinite(np.asarray(raw, dtype='f8')).all()
-        if count_ok and frames:
-            data = np.fromfile(bin_path, dtype='<f4').astype('f8').reshape(frames, FRAME_ELEMS)
-            finite_ok = finite_ok and np.isfinite(data).all()
-            for k in range(frames):
-                expected = expected_onnx_frame(raw, k)
-                if not np.isfinite(data[k]).all() or not np.isfinite(expected).all():
+        held_frames_ok = True
+        if finite_ok:
+            data = np.fromfile(bin_path, dtype='<f4').reshape(frames, FRAME_ELEMS)
+            policy_index = -1
+            for k, row in enumerate(rows[:frames]):
+                frame = data[k]
+                if row.get('policy_inference', '1') == '1':
+                    policy_index += 1
+                    expected = expected_onnx_frame(raw, policy_index)
+                    held_frame = frame
+                elif policy_index < 0 or not np.array_equal(frame.view('u4'), held_frame.view('u4')):
+                    held_frames_ok = False
+                    break
+                if not np.isfinite(frame).all() or not np.isfinite(expected).all():
                     finite_ok = False
                     max_err = float('inf')
                     break
-                diff = float(np.max(np.abs(data[k] - expected)))
-                if diff > max_err:
-                    max_err = diff
+                max_err = max(max_err, float(np.max(np.abs(frame - expected))))
         sessions.append({'file': diag_path.name, 'bin': bin_path.name, 'bytes': size,
                          'frames': frames, 'diag_rows': len(rows),
-                         'expected_frames': expect_frames,
+                         'expected_frames': expect_frames, 'frame_limit': frame_limit,
                          'status': record['status'] if record else None,
                          'reason': record['reason'] if record else None,
                          'attempted': record['attempted'] if record else None,
@@ -204,17 +245,17 @@ def tm_check(directory, diag_paths, long_mode, log_text):
                          'dropped': record['dropped'] if record else None,
                          'integrity_ok': bool(integrity_ok),
                          'count_ok': bool(count_ok), 'finite_ok': bool(finite_ok),
+                         'held_frames_ok': held_frames_ok,
                          'max_abs_err': round(max_err, 8)})
     if long_mode:
-        # 连续行走 > 10 s：单会话 .bin 在 1000 帧收尾，walk_diag 继续记录
-        cap_ok = len(bins) == 1 and bool(sessions) and \
-            sessions[0]['frames'] == TM_MAX_FRAMES and sessions[0]['diag_rows'] > TM_MAX_FRAMES and \
-            sessions[0]['reason'] == 'frame_limit'
+        # 连续行走 > 10 s：BIN 到上限收尾，CSV 继续记录。
+        cap_ok = len(sessions) == 1 and sessions[0]['frames'] == sessions[0]['frame_limit'] and \
+            sessions[0]['diag_rows'] > sessions[0]['frame_limit'] and sessions[0]['reason'] == 'frame_limit'
     else:
-        cap_ok = len(bins) >= 2 and all(s['frames'] <= TM_MAX_FRAMES for s in sessions)
+        cap_ok = len(bins) >= 2 and all(s['frames'] <= s['frame_limit'] for s in sessions)
     ok = bool(cap_ok) and not detail and \
-        all(s['integrity_ok'] and s['count_ok'] and s['finite_ok'] and s['max_abs_err'] <= 1e-3
-            for s in sessions)
+        all(s['integrity_ok'] and s['count_ok'] and s['finite_ok'] and s['held_frames_ok']
+            and s['max_abs_err'] <= 1e-3 for s in sessions)
     return {'pass': ok, 'long_mode': long_mode, 'cap_ok': bool(cap_ok),
             'sessions': sessions, 'detail': detail}
 
@@ -300,7 +341,7 @@ def main():
         sessions = diag_stats(diag_paths)
         min_sessions = 1 if long_mode else 2  # 长回放为单次连续行走会话
         diag_ok = len(sessions) >= min_sessions and all(s['modes'] == [model] for s in sessions) and \
-            all(s['mean_gap_ms'] is not None and 8.5 <= s['mean_gap_ms'] <= 11.5 for s in sessions)
+            all(s['cadence_ok'] for s in sessions)
         entry['checks']['walk_diag'] = {'pass': diag_ok, 'sessions': sessions, 'triggered_log': triggered}
         entry['checks']['history_resets'] = {'pass': resets >= min_sessions, 'count': resets}
         entry['checks']['tm_obs_input'] = tm_check(

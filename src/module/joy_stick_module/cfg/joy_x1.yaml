@@ -39,9 +39,9 @@ twist_pubs:
     gear_mode:
       enabled: true
       deadzone: 0.2
-      x_scale: 0.25
+      x_scale: 0.4
       x_neg_scale: 0.0
-      y_scale: 0.15
-      y_neg_scale: 0.15
+      y_scale: 0.10
+      y_neg_scale: 0.10
       z_scale: 0.2
       z_neg_scale: 0.2

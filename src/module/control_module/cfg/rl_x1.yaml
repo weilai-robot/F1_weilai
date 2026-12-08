@@ -242,7 +242,7 @@ controllers:
     init_state: [-0.28649936, 0.0,  0.0, 0.49, -0.20350064, 0.0,
                 -0.28649936, 0.0,  0.0, 0.49, -0.20350064, 0.0]
     # ===== 模型块（整块注释切换）：模型标签 + ONNX 路径 + 该路线 Kp/Kd =====
-    # 当前启用：r15_A_8500（辨识后增益）。切换时注释当前组、启用目标组。
+    # 当前启用：r18_7500（辨识后增益）。切换时注释当前组、启用目标组。
     # 顺序与 joint_list 一致：hip_pitch / hip_roll / hip_yaw / knee_pitch / ankle_pitch / ankle_roll，左右同值。
     # --- 组 1: r11_6000（辨识前增益） ---
     # model_label: r11_6000
@@ -279,8 +279,15 @@ controllers:
                  70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
     damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
                  9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
+    # --- 组 6: r18_7500（R18 低抬脚，r14 6000 + 1500） ---
+    # model_label: r18_7500
+    # policy_file: cfg/control_module/policy/rl_walk_leg_r18_7500.onnx
+    # stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
+    #              70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
+    # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
+    #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
     ankle_target_limit:
-      model_labels: [r14_6000, r15_A_8500]
+      enabled: false  # 改 true 开启踝目标 pitch/roll 联合投影（驱动层保护独立）
       map_file: cfg/dcu_driver_module/ankle_f1.yaml
       joint_limit_rad: 0.523599  # 005 URDF 中 pitch、roll 各自的绝对上限
       margin_rad: 0.07  # 从联合工作区边界沿中立位方向留余量；真机实测前的试验值
@@ -291,6 +298,7 @@ controllers:
       cycle_time: 0.7      # 步态周期
       sw_mode: True        # 原地步态是否接受周期波函数
       r31_mode: true       # 步进相位 + 进入/重入清零历史(零前缀，对齐训练 reset)
+      diag_record_every_control_tick: true  # 行走 CSV 与 BIN 按控制周期采样
       diag_max_duration_s: 15    # 每次进入行走的 walk_diag CSV 上限（秒）
       cmd_timeout_s: 0.25        # 速度指令超时后，策略以零指令运行
       cmd_threshold: 0.05
@@ -338,6 +346,7 @@ controllers:
     damping:    [6.0,  3.0,  3.0,   4.0,  2.0,   2.0,  3.0,
                  6.0,  3.0,  3.0,   4.0,  2.0,   2.0,  3.0 ]
     walk_step_conf:
+      diag_record_every_control_tick: true  # 行走 CSV 与 BIN 按控制周期采样
       action_scale: 0.5    # 推理的增量结果，缩放系数
       decimation: 10       # 采样间隔
       diag_max_duration_s: 15    # 每次进入行走的 walk_diag CSV 上限（秒）
