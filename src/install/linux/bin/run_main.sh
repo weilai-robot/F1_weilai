@@ -73,11 +73,17 @@ cleanup() {
     fi
     log "收到终止信号，向 aimrt_main($AIMRT_PID) 转发 SIGTERM（给 Shutdown 下使能电机的机会）"
     kill -TERM "$AIMRT_PID" 2>/dev/null
-    ( sleep "$SHUTDOWN_TIMEOUT" && kill -KILL "$AIMRT_PID" 2>/dev/null ) &
+    # 看门狗: 超时前校验 PID 仍属 aimrt_main (防 PID 复用误杀后续进程), 超时才强杀
+    ( sleep "$SHUTDOWN_TIMEOUT"
+      if [ -d "/proc/$AIMRT_PID" ] && grep -aq aimrt_main "/proc/$AIMRT_PID/cmdline" 2>/dev/null; then
+          kill -KILL "$AIMRT_PID" 2>/dev/null
+      fi ) &
     local killer=$!
     wait "$AIMRT_PID" 2>/dev/null
     local ec=$?
-    kill "$killer" 2>/dev/null; wait "$killer" 2>/dev/null
+    # 强杀看门狗子 shell: 温和 TERM 会撞上"子 shell 在 sleep 中不响应信号"的 bash 语义,
+    # wait "$killer" 干等 ~29s —— 即 Ctrl+C 后终端卡 30s 的根因 (真机四轮采样+对照实验定位)
+    kill -9 "$killer" 2>/dev/null; wait "$killer" 2>/dev/null
     if [ "$ec" -eq 137 ]; then
         echo "${R}[run_main] aimrt_main 被 SIGKILL 强杀（超时），电机可能未下使能，请人工断电确认！${N}"
     else
