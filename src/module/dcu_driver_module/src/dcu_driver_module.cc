@@ -3,6 +3,7 @@
 
 #include "dcu_driver_module/dcu_driver_module.h"
 
+#include <algorithm>
 #include <cmath>
 #include <ctime>
 #include "aimrt_module_ros2_interface/channel/ros2_channel.h"
@@ -15,6 +16,28 @@ using namespace std::chrono_literals;
 
 namespace xyber_x1_infer::dcu_driver_module {
 
+namespace {
+using LoggingStopReason = DcuDriverModule::LoggingStopReason;
+std::atomic<LoggingStopReason> logging_stop_reason{LoggingStopReason::kNone};
+std::atomic<LoggingStopReason> logging_stop_event{LoggingStopReason::kNone};
+}  // namespace
+
+DcuDriverModule::LoggingStopReason DcuDriverModule::GetLoggingStopReason() {
+  return logging_stop_reason.load();
+}
+
+DcuDriverModule::LoggingStopReason DcuDriverModule::TakeLoggingStopEvent() {
+  return logging_stop_event.exchange(LoggingStopReason::kNone);
+}
+
+void DcuDriverModule::SetLoggingStopReason(LoggingStopReason reason) {
+  const auto previous = logging_stop_reason.exchange(reason);
+  // Keep a stop event pending even if the feedback recovers between control ticks.
+  if (reason != LoggingStopReason::kNone && reason != previous) {
+    logging_stop_event.store(reason);
+  }
+}
+
 bool DcuDriverModule::Initialize(aimrt::CoreRef core) {
   // Save aimrt framework handle
   core_ = core;
@@ -26,9 +49,26 @@ bool DcuDriverModule::Initialize(aimrt::CoreRef core) {
     imu_dcu_name_ = cfg_node["imu_dcu_name"].as<std::string>();
     actuator_debug_ = cfg_node["actuator_debug"].as<bool>();
     enable_actuator_ = cfg_node["enable_actuator"].as<bool>();
+    diag_feedback_timeout_ = std::chrono::milliseconds(cfg_node["diag_feedback_timeout_ms"].as<int>(0));
+    AIMRT_CHECK_ERROR_THROW(diag_feedback_timeout_.count() >= 0, "Invalid diag_feedback_timeout_ms.");
     publish_frequecy_ = cfg_node["publish_frequecy"].as<double>();
     joint_name_list_ = cfg_node["joint_list"].as<std::vector<std::string>>();
     actuator_name_list_ = cfg_node["actuator_list"].as<std::vector<std::string>>();
+
+    const auto guard_cfg = cfg_node["ankle_motor_boundary_guard"];
+    ankle_motor_guard_enabled_ = guard_cfg && guard_cfg["enabled"].as<bool>();
+    if (ankle_motor_guard_enabled_) {
+      ankle_motor_guard_.margin_rad = guard_cfg["margin_rad"].as<double>();
+      ankle_motor_guard_.damping_nm_per_rad_s = guard_cfg["damping_nm_per_rad_s"].as<double>();
+      ankle_motor_guard_.max_brake_effort_nm = guard_cfg["max_brake_effort_nm"].as<double>();
+      const auto& guard = ankle_motor_guard_;
+      AIMRT_CHECK_ERROR_THROW(std::isfinite(guard.margin_rad) && guard.margin_rad > 0.0 &&
+                                  std::isfinite(guard.damping_nm_per_rad_s) &&
+                                  guard.damping_nm_per_rad_s > 0.0 &&
+                                  std::isfinite(guard.max_brake_effort_nm) &&
+                                  guard.max_brake_effort_nm > 0.0,
+                              "Invalid ankle_motor_boundary_guard settings.");
+    }
 
     // Init DCU SDK
     InitDcu(cfg_node);
@@ -76,6 +116,8 @@ void DcuDriverModule::Shutdown() {
     publish_thread_.join();
   }
 
+  SetLoggingStopReason(LoggingStopReason::kDriverShutdown);
+  if (!xyber_ctrl_) return;
   xyber_ctrl_->DisableAllActuator();
   xyber_ctrl_->Stop();
 }
@@ -94,6 +136,9 @@ bool DcuDriverModule::InitDcu(YAML::Node& cfg_node) {
   // by each actuator / slave type. This loop is type-agnostic.
   for (const auto& slave_cfg : dcu_network_cfg_) {
     if (!slave_cfg.enable) continue;
+    if (enable_actuator_ && diag_feedback_timeout_.count() > 0 && slave_cfg.type == "encos") {
+      diag_feedback_slaves_.push_back(slave_cfg.name);
+    }
 
     bool ret = xyber_ctrl_->CreateSlave({.type = slave_cfg.type,
                                          .name = slave_cfg.name,
@@ -242,14 +287,23 @@ bool DcuDriverModule::InitTransmission(YAML::Node& cfg_node) {
       actr_right_data.direction = direction_right;
       actr_right_data.handle = &actuator_right_it->second;
 
+      AnkleParallelTransmission* trans;
       if (type == "LeftAnkleParallelTransmission") {
-        auto trans = new LeftAnkleParallelTransmission(
+        trans = new LeftAnkleParallelTransmission(
             name, param_path, actr_left_data, actr_right_data, joint_pitch_data, joint_roll_data);
-        transmission_.RegisterTransmission(trans);
       } else {
-        auto trans = new RightAnkleParallelTransmission(
+        trans = new RightAnkleParallelTransmission(
             name, param_path, actr_left_data, actr_right_data, joint_pitch_data, joint_roll_data);
-        transmission_.RegisterTransmission(trans);
+      }
+      transmission_.RegisterTransmission(trans);
+      if (ankle_motor_guard_enabled_) {
+        for (const auto& bounds : trans->GetMotorBounds()) {
+          const auto& actuator = bounds.data == actr_left_data.handle ? actuator_left : actuator_right;
+          AIMRT_CHECK_ERROR_THROW(ankle_motor_guard_.margin_rad < (bounds.upper - bounds.lower) / 2.0,
+                                  "Ankle motor guard margin is too large for {}.", actuator);
+          const auto binding = guarded_ankle_motors_.emplace(actuator, GuardedAnkleMotor{bounds});
+          AIMRT_CHECK_ERROR_THROW(binding.second, "Duplicate ankle motor guard binding: {}.", actuator);
+        }
       }
       // AIMRT_DEBUG(
       //     "Add Transmission {}, type {}, bind actr left {}, actr right {}, joint pitch {},
@@ -362,7 +416,48 @@ bool DcuDriverModule::InitTransmission(YAML::Node& cfg_node) {
     }
   }
 
+  if (ankle_motor_guard_enabled_) {
+    AIMRT_CHECK_ERROR_THROW(guarded_ankle_motors_.size() == 4,
+                            "Ankle motor guard requires all four ankle actuators.");
+    AIMRT_INFO("Ankle motor guard enabled for {} actuators, margin {} rad, damping {}, brake cap {} Nm.",
+               guarded_ankle_motors_.size(), ankle_motor_guard_.margin_rad,
+               ankle_motor_guard_.damping_nm_per_rad_s, ankle_motor_guard_.max_brake_effort_nm);
+    for (const auto& [name, motor] : guarded_ankle_motors_) {
+      AIMRT_INFO("Ankle motor guard {} FK range [{}, {}] rad.", name,
+                 motor.bounds.lower, motor.bounds.upper);
+    }
+  }
   return true;
+}
+
+void DcuDriverModule::ApplyAnkleMotorGuard() {
+  // Caller holds rw_mtx_ and has validated the current feedback with FK.
+  for (auto& [name, motor] : guarded_ankle_motors_) {
+    if (!motor.InTorqueMode()) continue;
+    const auto& data = *motor.bounds.data;
+    motor.applied_effort = ankle_motor_guard_.ProtectEffort(
+        data.state.position, data.state.velocity, data.cmd.effort,
+        motor.bounds.lower, motor.bounds.upper);
+    xyber_ctrl_->SetMitCmd(name, data.cmd.position, data.cmd.velocity, motor.applied_effort,
+                           data.cmd.kp, data.cmd.kd);
+  }
+}
+
+void DcuDriverModule::UpdateLoggingFeedbackHealth() {
+  if (diag_feedback_slaves_.empty()) return;
+  const auto since = std::chrono::steady_clock::now() - diag_feedback_timeout_;
+  const auto missing = std::find_if(diag_feedback_slaves_.begin(), diag_feedback_slaves_.end(),
+                                    [this, since](const auto& name) {
+                                      return !xyber_ctrl_->HasEncosFeedbackSince(name, since);
+                                    });
+  if (missing != diag_feedback_slaves_.end()) {
+    if (GetLoggingStopReason() != LoggingStopReason::kFeedbackTimeout) {
+      SetLoggingStopReason(LoggingStopReason::kFeedbackTimeout);
+      AIMRT_WARN("Diagnostic logging stopped: no recent Encos motor feedback from {}.", *missing);
+    }
+  } else if (GetLoggingStopReason() == LoggingStopReason::kFeedbackTimeout) {
+    SetLoggingStopReason(LoggingStopReason::kNone);
+  }
 }
 
 void DcuDriverModule::PublishLoop() {
@@ -432,6 +527,31 @@ void DcuDriverModule::PublishLoop() {
       } else {
         StopActuatorsOnTransmissionFault();
       }
+      if (!transmission_fault_) {
+        UpdateLoggingFeedbackHealth();
+        if (ankle_guard_command_active_) ApplyAnkleMotorGuard();
+        if (actuator_debug_) {
+          for (size_t i = 0; i < actuator_name_list_.size(); i++) {
+            auto it = actuator_data_space_.find(actuator_name_list_[i]);
+
+            actr_state.effort[i] = it->second.state.effort;
+            actr_state.velocity[i] = it->second.state.velocity;
+            actr_state.position[i] = it->second.state.position;
+
+            actr_cmd.effort[i] = it->second.cmd.effort;
+            if (ankle_guard_command_active_) {
+              const auto guard = guarded_ankle_motors_.find(it->first);
+              if (guard != guarded_ankle_motors_.end() && guard->second.InTorqueMode()) {
+                actr_cmd.effort[i] = guard->second.applied_effort;
+              }
+            }
+            actr_cmd.velocity[i] = it->second.cmd.velocity;
+            actr_cmd.position[i] = it->second.cmd.position;
+            actr_cmd.stiffness[i] = it->second.cmd.kp;
+            actr_cmd.damping[i] = it->second.cmd.kd;
+          }
+        }
+      }
     }
     if (transmission_fault_) {
       // Do not publish partially converted or fabricated joint feedback.
@@ -458,19 +578,6 @@ void DcuDriverModule::PublishLoop() {
 
     // pub actuator data for debug
     if (actuator_debug_) {
-      for (size_t i = 0; i < actuator_name_list_.size(); i++) {
-        auto it = actuator_data_space_.find(actuator_name_list_[i]);
-
-        actr_state.effort[i] = it->second.state.effort;
-        actr_state.velocity[i] = it->second.state.velocity;
-        actr_state.position[i] = it->second.state.position;
-
-        actr_cmd.effort[i] = it->second.cmd.effort;
-        actr_cmd.velocity[i] = it->second.cmd.velocity;
-        actr_cmd.position[i] = it->second.cmd.position;
-        actr_cmd.stiffness[i] = it->second.cmd.kp;
-        actr_cmd.damping[i] = it->second.cmd.kd;
-      }
       pub_actuator_cmd.Publish(actr_cmd);
       pub_actuator_state.Publish(actr_state);
     }
@@ -534,6 +641,7 @@ void DcuDriverModule::StopActuatorsOnTransmissionFault(const char* reason) {
     data.cmd.kd = 0.0;
     xyber_ctrl_->SetMitCmd(name, data.cmd.position, 0.0, 0.0, 0.0, 0.0);
   }
+  if (!already_latched) SetLoggingStopReason(LoggingStopReason::kTransmissionFault);
 }
 
 void DcuDriverModule::JointCmdCallback(
@@ -571,8 +679,19 @@ void DcuDriverModule::JointCmdCallback(
     StopActuatorsOnTransmissionFault(e.what());
     return;
   }
-  // send to actuator
+  // A zero-effort command for all ankles must still pass through to the motors.
+  ankle_guard_command_active_ = std::any_of(
+      guarded_ankle_motors_.begin(), guarded_ankle_motors_.end(), [](const auto& entry) {
+        const auto& motor = entry.second;
+        return motor.InTorqueMode() && motor.bounds.data->cmd.effort != 0.0;
+      });
+  // Active guarded torque-mode commands are sent by the feedback loop.
   for (const auto& [name, data] : actuator_data_space_) {
+    const auto guard = guarded_ankle_motors_.find(name);
+    if (ankle_guard_command_active_ && guard != guarded_ankle_motors_.end() &&
+        guard->second.InTorqueMode()) {
+      continue;
+    }
     xyber_ctrl_->SetMitCmd(name, data.cmd.position, data.cmd.velocity, data.cmd.effort, data.cmd.kp,
                            data.cmd.kd);
   }

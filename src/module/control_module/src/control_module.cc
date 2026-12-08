@@ -7,6 +7,7 @@
 
 #include "aimrt_module_ros2_interface/channel/ros2_channel.h"
 #include "control_module/global.h"
+#include "dcu_driver_module/dcu_driver_module.h"
 #include "internal/common_utils.h"
 #include <std_msgs/msg/float32.hpp>
 #include <std_msgs/msg/float64_multi_array.hpp>
@@ -14,6 +15,8 @@
 #include <std_msgs/msg/string.hpp>
 
 namespace xyber_x1_infer::rl_control_module {
+
+using dcu_driver_module::DcuDriverModule;
 
 bool ControlModule::Initialize(aimrt::CoreRef core) {
   // Save aimrt framework handle
@@ -207,6 +210,8 @@ void ControlModule::Shutdown() {
 // walk_diag 触发：按当前状态里激活的 RL 控制器设置日志开关（进入 r31 行走开、退出关）
 void ControlModule::UpdateRlLoggingState(const std::string& state_name) {
   const auto active_controller_names = state_machine_.GetCurrentControllerNames();
+  const bool logging_allowed =
+      DcuDriverModule::GetLoggingStopReason() == DcuDriverModule::LoggingStopReason::kNone;
   int active_rl_count = 0;
   for (auto& [name, controller] : controller_map_) {
     auto rl_controller = std::dynamic_pointer_cast<RLController>(controller);
@@ -216,8 +221,8 @@ void ControlModule::UpdateRlLoggingState(const std::string& state_name) {
     const bool active =
         std::find(active_controller_names.begin(), active_controller_names.end(), name) !=
         active_controller_names.end();
-    rl_controller->SetLoggingActive(active);
-    if (active) {
+    rl_controller->SetLoggingActive(logging_allowed && active);
+    if (logging_allowed && active) {
       ++active_rl_count;
     }
   }
@@ -245,9 +250,28 @@ bool ControlModule::MainLoop() {
     std::vector<RLController*> active_rl_controllers;
     active_rl_controllers.reserve(controller_map_.size());
 
+    const auto stop_logging_on_driver_event = [&]() {
+      using Reason = DcuDriverModule::LoggingStopReason;
+      const char* reason;
+      switch (DcuDriverModule::TakeLoggingStopEvent()) {
+        case Reason::kTransmissionFault: reason = "transmission_fault"; break;
+        case Reason::kFeedbackTimeout: reason = "motor_feedback_timeout"; break;
+        case Reason::kDriverShutdown: reason = "driver_shutdown"; break;
+        case Reason::kNone: return;
+        default: return;
+      }
+      for (auto* controller : active_rl_controllers) {
+        controller->SetLoggingActive(false, reason);
+      }
+      if (!active_rl_controllers.empty()) {
+        AIMRT_INFO("[Diag Trigger] CSV/BIN session ended: {}", reason);
+      }
+    };
+
     while (run_flag_) {
       next_iteration_time += period;
       std::this_thread::sleep_until(next_iteration_time);
+      stop_logging_on_driver_event();
 
       // 控制线程内应用切换请求：同周期完成状态切换 + 控制器复位，随后 Update 走首帧强制推理
       if (pending_switch_.exchange(false)) {
@@ -312,6 +336,7 @@ bool ControlModule::MainLoop() {
         }
       }
       aimrt::channel::Publish<my_ros2_proto::msg::JointCommand>(joint_cmd_pub_, cmd_msg);
+      stop_logging_on_driver_event();
       for (auto* controller : active_rl_controllers) {
         controller->RecordPublishedCommand(cmd_msg, joint_cmd_index_map_, joystick_cmd_source_.load());
       }

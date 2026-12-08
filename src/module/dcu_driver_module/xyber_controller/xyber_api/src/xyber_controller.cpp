@@ -13,6 +13,7 @@
 
 #include "common_type.h"
 #include "internal/actuator_factory.h"
+#include "internal/encos_slave.h"
 #include "internal/ethercat_manager.h"
 #include "internal/slave_base.h"
 #include "internal/slave_factory.h"
@@ -47,6 +48,14 @@ XyberController* XyberController::GetInstance() {
     instance_ = new XyberController();
   }
   return instance_;
+}
+
+bool XyberController::HasEncosFeedbackSince(const std::string& slave_name,
+                                           std::chrono::steady_clock::time_point since) const {
+  const auto it = slave_map_.find(slave_name);
+  if (it == slave_map_.end()) return false;
+  const auto* slave = dynamic_cast<const EncosSlave*>(it->second);
+  return slave && slave->HasMotorFeedbackSince(since);
 }
 
 std::string XyberController::GetVersion() {

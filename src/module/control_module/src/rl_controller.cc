@@ -352,8 +352,9 @@ void RLController::SetTransitionStartCommand(
 }
 
 // ===================== walk_diag 后台写盘线程 =====================
-void RLController::SetLoggingActive(bool active) {
-  FinishTmSession("session_end");
+void RLController::SetLoggingActive(bool active, const char* end_reason) {
+  FinishTmSession(end_reason);
+  if (!active) diag_pending_frame_ = false;
   const uint64_t session = active ? ++diag_next_session_ : 0;
   diag_sample_count_ = 0;
   if (session != 0) BeginTmSession(session);

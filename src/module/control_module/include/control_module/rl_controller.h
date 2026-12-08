@@ -37,7 +37,7 @@ class RLController : public ControllerBase {
   void SetTransitionStartCommand(const my_ros2_proto::msg::JointCommand &prev_cmd, int32_t freq) override;
 
   // walk_diag CSV：控制线程仅采样入队，后台线程写盘（进入 r31 行走触发，退出/达上限关闭）
-  void SetLoggingActive(bool active);
+  void SetLoggingActive(bool active, const char* end_reason = "session_end");
   void RecordPublishedCommand(const my_ros2_proto::msg::JointCommand &cmd,
                               const std::unordered_map<std::string, int> &joint_indices,
                               JoystickCmdSource joystick_cmd_source);

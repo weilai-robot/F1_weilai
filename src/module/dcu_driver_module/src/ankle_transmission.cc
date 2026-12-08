@@ -238,6 +238,20 @@ AnkleParallelTransmission::AnkleParallelTransmission(
           joint_pitch_.handle!=joint_roll_.handle,"Invalid ankle joint/actuator binding");
 }
 
+std::array<AnkleParallelTransmission::MotorBounds, 2>
+AnkleParallelTransmission::GetMotorBounds() const {
+  const std::array<ActuatorHandle, 2> motors{motor5_, motor6_};
+  const std::array<std::size_t, 2> shape{model_->rows, model_->columns};
+  std::array<MotorBounds, 2> bounds{};
+  for (std::size_t axis = 0; axis < motors.size(); ++axis) {
+    const double direction = (is_left_ ? -1.0 : 1.0) * motors[axis].direction;
+    const double first = model_->origin[axis] * direction;
+    const double last = (model_->origin[axis] + (shape[axis] - 1) * model_->step) * direction;
+    bounds[axis] = {motors[axis].handle, std::min(first, last), std::max(first, last)};
+  }
+  return bounds;
+}
+
 void AnkleParallelTransmission::TransformActuatorToJoint() {
   const auto m=MotorPosition(motor5_,motor6_);
   const auto q=Lookup(*model_,m,is_left_);

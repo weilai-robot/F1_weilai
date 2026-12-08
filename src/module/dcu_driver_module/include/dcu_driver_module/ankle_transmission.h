@@ -1,6 +1,7 @@
 // Copyright (c) 2023, AgiBot Inc.
 // All rights reserved.
 #pragma once
+#include <array>
 #include <memory>
 #include "dcu_driver_module/ankle_kinematics.h"
 #include "dcu_driver_module/transmission.h"
@@ -27,6 +28,14 @@ class AnkleParallelTransmission : public Transmission {
  public:
   void TransformActuatorToJoint() override;
   void TransformJointToActuator() override;
+
+  struct MotorBounds {
+    const DataSpace* data;
+    double lower;
+    double upper;
+  };
+  std::array<MotorBounds, 2> GetMotorBounds() const;
+
  protected:
   AnkleParallelTransmission(std::string name, std::string path, bool is_left,
                             ActuatorHandle motor5, ActuatorHandle motor6,
