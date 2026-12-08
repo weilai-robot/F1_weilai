@@ -11,3 +11,8 @@ src/module/dcu_driver_module/cfg/dcu_x1_imu_only.yaml
 
 # 仅本地保留: 大抓包文件不进仓库
 *.pcapng
+# 仅本地保留: 单文件超过 GitHub 100MiB 上限的 obs 输入
+/test_log/20261208/bin/tm_obs_input_20261208_095905_1796695145275314395.bin
+/test_log/20261208/bin/tm_obs_input_20261208_100427_1796695467989041426.bin
+/test_log/20261208/bin/tm_obs_input_20261208_100839_1796695719708858345.bin
+/test_log/20261208/bin/tm_obs_input_20261208_101231_1796695951813558754.bin
