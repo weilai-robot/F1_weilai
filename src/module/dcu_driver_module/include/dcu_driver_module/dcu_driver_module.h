@@ -4,6 +4,7 @@
 #pragma once
 
 // cpp
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <future>
@@ -35,6 +36,7 @@ class DcuDriverModule : public aimrt::ModuleBase {
   enum class LoggingStopReason { kNone, kTransmissionFault, kFeedbackTimeout, kDriverShutdown };
   static LoggingStopReason GetLoggingStopReason();
   static LoggingStopReason TakeLoggingStopEvent();
+  static bool IsImuHealthy();
 
  private:
   [[nodiscard]] aimrt::ModuleInfo Info() const override {
@@ -48,6 +50,7 @@ class DcuDriverModule : public aimrt::ModuleBase {
   void PublishLoop();
   void ApplyAnkleMotorGuard();
   void UpdateLoggingFeedbackHealth();
+  void UpdateImuHealth(const xyber::DcuImu& imu);
   static void SetLoggingStopReason(LoggingStopReason reason);
   auto GetLogger() { return core_.GetLogger(); }
 
@@ -68,7 +71,13 @@ class DcuDriverModule : public aimrt::ModuleBase {
   std::atomic_bool is_running_ = false;
   std::atomic_bool transmission_fault_ = false;
   std::string imu_dcu_name_;
+  bool apply_imu_offset_on_start_ = false;
   std::chrono::milliseconds diag_feedback_timeout_{0};
+  std::chrono::milliseconds imu_freeze_timeout_{100};
+  bool imu_has_sample_ = false;
+  bool imu_tilt_checked_ = false;
+  std::array<float, 10> last_imu_raw_{};
+  std::chrono::steady_clock::time_point last_imu_change_time_{};
   std::vector<std::string> diag_feedback_slaves_;
   std::mutex rw_mtx_;
   std::thread publish_thread_;

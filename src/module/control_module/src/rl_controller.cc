@@ -1017,7 +1017,11 @@ void RLController::ComputeObservation() {
     double phase;
     const double command_age = std::chrono::duration<double>(
         std::chrono::steady_clock::now() - joy_command_time_).count();
-    const auto command = walk_step_conf_.cmd_timeout_s > 0.0 && command_age >= walk_step_conf_.cmd_timeout_s
+    const bool cmd_timed_out =
+        walk_step_conf_.cmd_timeout_s > 0.0 && command_age >= walk_step_conf_.cmd_timeout_s;
+    // 站→走交接过渡期内强制零速站立（phase_time_ 保持 0），待 Kp/Kd 与并联踝切完后再放行行走指令，
+    // 避免 constant 模式下 0.05s 即注入 0.4 m/s 与 pd_stand(Kp=300) 硬打架导致首步受阻。
+    const auto command = (transition_active_ || cmd_timed_out)
                              ? geometry_msgs::msg::Twist{}
                              : joy_data_;
     double cmd_norm = std::sqrt(Square(command.linear.x) + Square(command.linear.y) + Square(command.angular.z));

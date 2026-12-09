@@ -115,11 +115,11 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
           });
 
       subs_.push_back(core_.GetChannelHandle().GetSubscriber(cfg_node["sub_imu_data_name"].as<std::string>()));
-      ret &= aimrt::channel::Subscribe<sensor_msgs::msg::Imu>(subs_.back(), 
+      ret &= aimrt::channel::Subscribe<sensor_msgs::msg::Imu>(subs_.back(),
         [this](const std::shared_ptr<const sensor_msgs::msg::Imu>& msg) {
-          auto controller_names = state_machine_.GetCurrentControllerNames();
-          for (const auto& name : controller_names) {
-            controller_map_[name]->SetImuData(*msg);
+          // 与 /joint_states 保持一致，广播给所有控制器，避免切入 walk_leg 首帧读到全零/历史脏 IMU
+          for (const auto& controller : controller_map_) {
+            controller.second->SetImuData(*msg);
           }
         });
 
@@ -273,6 +273,17 @@ bool ControlModule::MainLoop() {
       std::this_thread::sleep_until(next_iteration_time);
       stop_logging_on_driver_event();
 
+      // 若行走中实机 IMU 冻结或异常，强制切回 /stand_mode 防止盲走跌倒
+      if (!active_rl_controllers.empty() && !DcuDriverModule::IsImuHealthy()) {
+        AIMRT_ERROR("IMU unhealthy/frozen during walk; forcing fallback to /stand_mode.");
+        {
+          std::lock_guard<std::mutex> lock(pending_mutex_);
+          pending_events_.clear();
+          pending_events_.push_back("/stand_mode");
+          pending_switch_ = true;
+        }
+      }
+
       // 控制线程内应用切换请求：同周期完成状态切换 + 控制器复位，随后 Update 走首帧强制推理
       if (pending_switch_.exchange(false)) {
         // 切换前最后一拍实际发布的命令（cmd_msg 此时仍是上一周期写入的值），
@@ -293,6 +304,10 @@ bool ControlModule::MainLoop() {
           events.swap(pending_events_);
         }
         for (const auto& ev : events) {
+          if ((ev == "/walk_mode" || ev == "/walk_mode2") && !DcuDriverModule::IsImuHealthy()) {
+            AIMRT_ERROR("Refused state switch [{}]: IMU unhealthy/frozen.", ev);
+            continue;
+          }
           if (state_machine_.OnEvent(ev)) {
             const auto state = state_machine_.GetCurrentState();
             // 速度来源统一走 /cmd_vel_limiter（joy_stick_module 的 walk_cmd_source: constant|gear）；

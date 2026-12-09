@@ -20,6 +20,7 @@ namespace {
 using LoggingStopReason = DcuDriverModule::LoggingStopReason;
 std::atomic<LoggingStopReason> logging_stop_reason{LoggingStopReason::kNone};
 std::atomic<LoggingStopReason> logging_stop_event{LoggingStopReason::kNone};
+std::atomic<bool> imu_healthy{true};
 }  // namespace
 
 DcuDriverModule::LoggingStopReason DcuDriverModule::GetLoggingStopReason() {
@@ -28,6 +29,10 @@ DcuDriverModule::LoggingStopReason DcuDriverModule::GetLoggingStopReason() {
 
 DcuDriverModule::LoggingStopReason DcuDriverModule::TakeLoggingStopEvent() {
   return logging_stop_event.exchange(LoggingStopReason::kNone);
+}
+
+bool DcuDriverModule::IsImuHealthy() {
+  return imu_healthy.load(std::memory_order_acquire);
 }
 
 void DcuDriverModule::SetLoggingStopReason(LoggingStopReason reason) {
@@ -47,10 +52,13 @@ bool DcuDriverModule::Initialize(aimrt::CoreRef core) {
     auto file_path = core_.GetConfigurator().GetConfigFilePath();
     YAML::Node cfg_node = YAML::LoadFile(file_path.data());
     imu_dcu_name_ = cfg_node["imu_dcu_name"].as<std::string>();
+    apply_imu_offset_on_start_ = cfg_node["apply_imu_offset_on_start"].as<bool>(false);
     actuator_debug_ = cfg_node["actuator_debug"].as<bool>();
     enable_actuator_ = cfg_node["enable_actuator"].as<bool>();
     diag_feedback_timeout_ = std::chrono::milliseconds(cfg_node["diag_feedback_timeout_ms"].as<int>(0));
     AIMRT_CHECK_ERROR_THROW(diag_feedback_timeout_.count() >= 0, "Invalid diag_feedback_timeout_ms.");
+    imu_freeze_timeout_ = std::chrono::milliseconds(cfg_node["imu_freeze_timeout_ms"].as<int>(100));
+    AIMRT_CHECK_ERROR_THROW(imu_freeze_timeout_.count() >= 0, "Invalid imu_freeze_timeout_ms.");
     publish_frequecy_ = cfg_node["publish_frequecy"].as<double>();
     joint_name_list_ = cfg_node["joint_list"].as<std::vector<std::string>>();
     actuator_name_list_ = cfg_node["actuator_list"].as<std::vector<std::string>>();
@@ -61,12 +69,18 @@ bool DcuDriverModule::Initialize(aimrt::CoreRef core) {
       ankle_motor_guard_.margin_rad = guard_cfg["margin_rad"].as<double>();
       ankle_motor_guard_.damping_nm_per_rad_s = guard_cfg["damping_nm_per_rad_s"].as<double>();
       ankle_motor_guard_.max_brake_effort_nm = guard_cfg["max_brake_effort_nm"].as<double>();
+      ankle_motor_guard_.stiffness_nm_per_rad = guard_cfg["stiffness_nm_per_rad"].as<double>(0.0);
+      ankle_motor_guard_.max_spring_effort_nm = guard_cfg["max_spring_effort_nm"].as<double>(0.0);
       const auto& guard = ankle_motor_guard_;
       AIMRT_CHECK_ERROR_THROW(std::isfinite(guard.margin_rad) && guard.margin_rad > 0.0 &&
                                   std::isfinite(guard.damping_nm_per_rad_s) &&
-                                  guard.damping_nm_per_rad_s > 0.0 &&
+                                  guard.damping_nm_per_rad_s >= 0.0 &&
                                   std::isfinite(guard.max_brake_effort_nm) &&
-                                  guard.max_brake_effort_nm > 0.0,
+                                  guard.max_brake_effort_nm >= 0.0 &&
+                                  std::isfinite(guard.stiffness_nm_per_rad) &&
+                                  guard.stiffness_nm_per_rad >= 0.0 &&
+                                  std::isfinite(guard.max_spring_effort_nm) &&
+                                  guard.max_spring_effort_nm >= 0.0,
                               "Invalid ankle_motor_boundary_guard settings.");
     }
 
@@ -117,6 +131,7 @@ void DcuDriverModule::Shutdown() {
   }
 
   SetLoggingStopReason(LoggingStopReason::kDriverShutdown);
+  imu_healthy.store(true, std::memory_order_release);
   if (!xyber_ctrl_) return;
   xyber_ctrl_->DisableAllActuator();
   xyber_ctrl_->Stop();
@@ -187,11 +202,16 @@ bool DcuDriverModule::InitDcu(YAML::Node& cfg_node) {
       xyber_ctrl_->SetMitCmd(name, 0, 0, 0, 0, 0);
     }
   }
-  for (const auto& slave_cfg : dcu_network_cfg_) {
-    // slaves without an IMU (e.g. encos board) apply a no-op offset
-    if (!slave_cfg.imu_enable) continue;
-    AIMRT_DEBUG("Slave {} imu enabled.", slave_cfg.name);
-    xyber_ctrl_->ApplyDcuImuOffset(slave_cfg.name);
+  if (apply_imu_offset_on_start_) {
+    for (const auto& slave_cfg : dcu_network_cfg_) {
+      // slaves without an IMU (e.g. encos board) apply a no-op offset
+      if (!slave_cfg.imu_enable) continue;
+      AIMRT_WARN("Applying startup IMU offset (imu_cmd=1) on slave {}. Ensure robot is level and still.",
+                 slave_cfg.name);
+      xyber_ctrl_->ApplyDcuImuOffset(slave_cfg.name);
+    }
+  } else {
+    AIMRT_INFO("Startup IMU offset disabled (apply_imu_offset_on_start=false); using factory gravity-aligned IMU.");
   }
 
   return true;
@@ -419,9 +439,12 @@ bool DcuDriverModule::InitTransmission(YAML::Node& cfg_node) {
   if (ankle_motor_guard_enabled_) {
     AIMRT_CHECK_ERROR_THROW(guarded_ankle_motors_.size() == 4,
                             "Ankle motor guard requires all four ankle actuators.");
-    AIMRT_INFO("Ankle motor guard enabled for {} actuators, margin {} rad, damping {}, brake cap {} Nm.",
-               guarded_ankle_motors_.size(), ankle_motor_guard_.margin_rad,
-               ankle_motor_guard_.damping_nm_per_rad_s, ankle_motor_guard_.max_brake_effort_nm);
+    AIMRT_INFO(
+        "Ankle motor guard enabled for {} actuators, margin {} rad, stiffness {} Nm/rad (cap {} Nm), "
+        "damping {} (cap {} Nm).",
+        guarded_ankle_motors_.size(), ankle_motor_guard_.margin_rad,
+        ankle_motor_guard_.stiffness_nm_per_rad, ankle_motor_guard_.max_spring_effort_nm,
+        ankle_motor_guard_.damping_nm_per_rad_s, ankle_motor_guard_.max_brake_effort_nm);
     for (const auto& [name, motor] : guarded_ankle_motors_) {
       AIMRT_INFO("Ankle motor guard {} FK range [{}, {}] rad.", name,
                  motor.bounds.lower, motor.bounds.upper);
@@ -440,6 +463,73 @@ void DcuDriverModule::ApplyAnkleMotorGuard() {
         motor.bounds.lower, motor.bounds.upper);
     xyber_ctrl_->SetMitCmd(name, data.cmd.position, data.cmd.velocity, motor.applied_effort,
                            data.cmd.kp, data.cmd.kd);
+  }
+}
+
+void DcuDriverModule::UpdateImuHealth(const xyber::DcuImu& imu) {
+  const std::array<float, 10> raw{
+      imu.quat[0], imu.quat[1], imu.quat[2], imu.quat[3],
+      imu.gyro[0], imu.gyro[1], imu.gyro[2],
+      imu.acc[0],  imu.acc[1],  imu.acc[2],
+  };
+  bool valid = true;
+  for (float v : raw) {
+    if (!std::isfinite(v)) {
+      valid = false;
+      break;
+    }
+  }
+  const double qw = imu.quat[0], qx = imu.quat[1], qy = imu.quat[2], qz = imu.quat[3];
+  const double q_norm2 = qw * qw + qx * qx + qy * qy + qz * qz;
+  if (!valid || q_norm2 < 0.25) {
+    if (imu_healthy.exchange(false, std::memory_order_release)) {
+      AIMRT_ERROR("IMU sample invalid (finite={}, quat_norm2={:.4f}); blocking/exiting walk mode.",
+                  valid, q_norm2);
+    }
+    return;
+  }
+
+  const auto now = std::chrono::steady_clock::now();
+  if (!imu_has_sample_ || raw != last_imu_raw_) {
+    last_imu_raw_ = raw;
+    last_imu_change_time_ = now;
+    imu_has_sample_ = true;
+    if (!imu_healthy.exchange(true, std::memory_order_release)) {
+      AIMRT_INFO("IMU stream recovered.");
+    }
+    if (!imu_tilt_checked_) {
+      const double ax = imu.acc[0], ay = imu.acc[1], az = imu.acc[2];
+      const double acc_norm = std::sqrt(ax * ax + ay * ay + az * az);
+      const double gyro_norm_deg = std::sqrt(
+          imu.gyro[0] * imu.gyro[0] + imu.gyro[1] * imu.gyro[1] + imu.gyro[2] * imu.gyro[2]);
+      if (acc_norm > 8.0 && acc_norm < 11.5 && gyro_norm_deg < 5.0) {
+        imu_tilt_checked_ = true;
+        const double inv_n = 1.0 / std::sqrt(q_norm2);
+        const double w = qw * inv_n, x = qx * inv_n, y = qy * inv_n, z = qz * inv_n;
+        const double q_roll = std::atan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + y * y));
+        const double sinp = std::clamp(2.0 * (w * y - z * x), -1.0, 1.0);
+        const double q_pitch = std::asin(sinp);
+        const double a_roll = std::atan2(ay, az);
+        const double a_pitch = std::atan2(-ax, std::hypot(ay, az));
+        const double dr_deg = (q_roll - a_roll) * 180.0 / M_PI;
+        const double dp_deg = (q_pitch - a_pitch) * 180.0 / M_PI;
+        if (std::abs(dr_deg) > 2.0 || std::abs(dp_deg) > 2.0) {
+          AIMRT_WARN(
+              "Static IMU quat vs accel mismatch: quat_rp=({:.2f},{:.2f}) deg vs "
+              "acc_rp=({:.2f},{:.2f}) deg (diff=({:+.2f},{:+.2f}) deg). Check body DCU IMU bias!",
+              q_roll * 180.0 / M_PI, q_pitch * 180.0 / M_PI,
+              a_roll * 180.0 / M_PI, a_pitch * 180.0 / M_PI, dr_deg, dp_deg);
+        } else {
+          AIMRT_INFO("Static IMU quat vs accel check OK: diff=({:+.2f},{:+.2f}) deg.",
+                     dr_deg, dp_deg);
+        }
+      }
+    }
+  } else if (imu_freeze_timeout_.count() > 0 && (now - last_imu_change_time_) >= imu_freeze_timeout_) {
+    if (imu_healthy.exchange(false, std::memory_order_release)) {
+      AIMRT_ERROR("IMU data frozen for >= {} ms on slave {}; blocking/exiting walk mode.",
+                  imu_freeze_timeout_.count(), imu_dcu_name_);
+    }
   }
 }
 
@@ -584,6 +674,7 @@ void DcuDriverModule::PublishLoop() {
 
     // publish imu
     DcuImu imu = xyber_ctrl_->GetDcuImuData(imu_dcu_name_);
+    UpdateImuHealth(imu);
     imu_msg.angular_velocity.x = imu.gyro[0] / 180 * M_PI;
     imu_msg.angular_velocity.y = imu.gyro[1] / 180 * M_PI;
     imu_msg.angular_velocity.z = imu.gyro[2] / 180 * M_PI;

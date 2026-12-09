@@ -208,8 +208,8 @@ controllers:
                 right_hip_pitch_joint, right_hip_roll_joint, right_hip_yaw_joint, right_knee_pitch_joint, right_ankle_pitch_joint]
     init_state: [0.15,  -0.1,  0.3,   
                  0.15,  -0.1,  0.3,
-                 -0.28,  0.0,   0.0,  0.45,  -0.17,
-                 -0.28,  0.0,   0.0,  0.45,  -0.17]
+                 -0.28649936,  0.0,   0.0,  0.49,  -0.20350064,
+                 -0.28649936,  0.0,   0.0,  0.49,  -0.20350064]
     stiffness:  [80.0,  80.0,  80.0,
                  80.0,  80.0,  80.0,
                  300.0, 300.0, 300.0, 300.0, 300.0,
@@ -287,10 +287,10 @@ controllers:
     # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
     #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
     ankle_target_limit:
-      enabled: false  # 改 true 开启踝目标 pitch/roll 联合投影（驱动层保护独立）
+      enabled: false  # 不硬截断策略 q_des（支撑相 q_des 为虚拟力矩倾向，截断会掐死蹬伸/抗前倾力矩；物理越界由 dcu_x1.yaml 电机侧虚拟墙兜底）
       map_file: cfg/dcu_driver_module/ankle_f1.yaml
       joint_limit_rad: 0.523599  # 005 URDF 中 pitch、roll 各自的绝对上限
-      margin_rad: 0.07  # 从联合工作区边界沿中立位方向留余量；真机实测前的试验值
+      margin_rad: 0.10
     walk_step_conf:
       action_scale: 0.5    # 推理的增量结果，缩放系数
       decimation: 10       # 采样间隔(100Hz: 10ms/次)
