@@ -346,6 +346,19 @@ controllers:
       enabled: true
       wall_kp: 300.0
       wall_kd: 12.0
+    ankle_foam_comp_conf:
+      enabled: true              # 厚海绵垫临时补偿（方案 A+B），换薄硬垫后设为 false 一键关闭
+      ankle_pitch_kp: 85.0       # 覆盖左右脚踝 pitch 刚度（原 params.yaml 为 60.0）
+      ankle_pitch_kd: 6.0        # 覆盖左右脚踝 pitch 阻尼（原 params.yaml 为 4.3）
+      pitch_ff_kp: 100.0         # 零速骨盆俯仰前馈增益（单脚）[N*m/rad]，温和初值可按需调 80~120
+      pitch_ff_kd: 10.0          # 零速骨盆俯仰角速度阻尼（单脚）[N*m*s/rad]
+      pitch_ff_max_torque: 20.0  # 单脚前馈力矩限幅 [N*m]
+      cmd_fade_speed: 0.25       # |cmd|>=该值时前馈平滑归零，避免干扰行走摆动腿
+    lumbar_guard_conf:
+      roll_limit: [-0.31, 0.295] # 独立于目标限幅(±0.25)，贴近实测硬限位[-0.343,+0.317]
+      pitch_limit: [-0.22, 0.75] # 贴近实测硬限位[-0.252,+0.809]
+      debounce_ms: 50            # 防抖 50 ms（原 10 ms）
+      return_vel_rad_s: 0.10     # 向安全区内回拉速度超过该值时不累加急停计数
     command_conf:
       # vx [m/s], vy [m/s], wz [rad/s]
       min: [-0.40, -0.40, -1.00]

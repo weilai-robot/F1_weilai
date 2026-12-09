@@ -336,6 +336,19 @@ controllers:
       enabled: true
       wall_kp: 300.0
       wall_kd: 12.0
+    ankle_foam_comp_conf:
+      enabled: false
+      ankle_pitch_kp: 85.0
+      ankle_pitch_kd: 6.0
+      pitch_ff_kp: 100.0
+      pitch_ff_kd: 10.0
+      pitch_ff_max_torque: 20.0
+      cmd_fade_speed: 0.25
+    lumbar_guard_conf:
+      roll_limit: [-0.31, 0.295]
+      pitch_limit: [-0.22, 0.75]
+      debounce_ms: 50
+      return_vel_rad_s: 0.10
     command_conf:
       # vx [m/s], vy [m/s], wz [rad/s]
       min: [-0.40, -0.40, -1.00]

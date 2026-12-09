@@ -14,8 +14,8 @@ joints:
   kp: 120.0
   kd: 8.0
   effort_limit: 150.0
-  min_position: -0.28
-  max_position: 0.28
+  min_position: -0.25
+  max_position: 0.25
   joint_pd_torque: false
 - name: lumbar_pitch_joint
   q0: 0.02

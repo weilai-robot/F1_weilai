@@ -52,7 +52,16 @@ class Super29Controller final : public ControllerBase {
     double q0, scale, kp, kd, effort, lower, upper;
     bool torque;
   };
+  struct LumbarGuardConfig {
+    double roll_min{-0.31};            // 腰部横滚实测急停下限 [rad]
+    double roll_max{0.295};            // 腰部横滚实测急停上限 [rad]
+    double pitch_min{-0.22};           // 腰部俯仰实测急停下限 [rad]
+    double pitch_max{0.75};            // 腰部俯仰实测急停上限 [rad]
+    int debounce_ticks{50};            // 连续越限防抖周期数（1 kHz 下 50 = 50 ms）
+    double return_vel_threshold{0.10}; // 向安全区内回拉速度阈值 [rad/s]，超过则不累加计数
+  };
   std::array<Joint, kJoints> joints_{};
+  LumbarGuardConfig lumbar_guard_{};
   std::array<double, kJoints> q_{}, dq_{}, joint_effort_{}, target_{};
   std::array<float, kJoints> action_{};
   std::array<std::size_t, 3> lumbar_{};
@@ -60,6 +69,7 @@ class Super29Controller final : public ControllerBase {
   std::array<double, 3> gravity_{}, angular_velocity_{}, gyro_bias_{};
   Super29GravityFilter gravity_filter_;
   Super29AnkleGuard ankle_guard_;
+  Super29AnkleFoamComp ankle_foam_comp_;
   std::array<double, 4> imu_quaternion_{};
   std::array<double, 3> imu_gyro_{}, imu_accel_{};
   std::array<double, 3> command_{}, command_min_{}, command_max_{}, command_slew_{};

@@ -94,4 +94,49 @@ class Super29AnkleGuard {
   Config config_{};
 };
 
+// 厚海绵垫脚踝临时补偿器（方案 A+B：脚踝 pitch PD 增益覆盖 + 1 kHz 速度门控骨盆俯仰前馈阻尼）。
+// 用于在不重训、不撤厚海绵垫时抵消脚底海绵串联刚度折损与编码器盲区；撤垫后在 YAML 中置 enabled: false 即可一键关闭。
+class Super29AnkleFoamComp {
+ public:
+  struct Config {
+    bool enabled{false};
+    double ankle_pitch_kp{85.0};       // 启用时覆盖左右脚踝 pitch 刚度 [N*m/rad]
+    double ankle_pitch_kd{6.0};        // 启用时覆盖左右脚踝 pitch 阻尼 [N*m*s/rad]
+    double pitch_ff_kp{100.0};         // 零速骨盆俯仰前馈增益（单脚）[N*m/rad]
+    double pitch_ff_kd{10.0};          // 零速骨盆俯仰角速度阻尼（单脚）[N*m*s/rad]
+    double pitch_ff_max_torque{20.0};  // 单脚前馈力矩限幅 [N*m]
+    double cmd_fade_speed{0.25};       // 速度门控衰减阈值，|cmd|>=该值时平滑归零，避免干扰摆动腿
+  };
+
+  void Configure(const Config& config) { config_ = config; }
+  bool Enabled() const { return config_.enabled; }
+  const Config& GetConfig() const { return config_; }
+
+  // 计算 1 kHz 单脚踝俯仰附加回正力矩（正值=跖屈推脚尖，抵抗身体前倾）。
+  double PitchFeedforwardTorque(const std::array<double, 3>& gravity_pelvis,
+                                const std::array<double, 3>& ang_vel_pelvis,
+                                const std::array<double, 3>& cmd) const {
+    if (!config_.enabled || -gravity_pelvis[2] <= 0.1) {
+      return 0.0;
+    }
+    const double pelvis_pitch = std::atan2(gravity_pelvis[0], -gravity_pelvis[2]);
+    const double wy = ang_vel_pelvis[1];
+    if (!std::isfinite(pelvis_pitch) || !std::isfinite(wy)) {
+      return 0.0;
+    }
+    // 速度门控权重：cmd=0 时为 1.0 全额补偿海绵前陷，进入行走后平滑归零以防摆动脚绊脚。
+    const double cmd_mag = std::hypot(cmd[0], cmd[1]) + 0.5 * std::abs(cmd[2]);
+    const double stand_weight =
+        config_.cmd_fade_speed > 1e-6
+            ? std::clamp(1.0 - cmd_mag / config_.cmd_fade_speed, 0.0, 1.0)
+            : 1.0;
+    const double raw_tau =
+        stand_weight * (config_.pitch_ff_kp * pelvis_pitch + config_.pitch_ff_kd * wy);
+    return std::clamp(raw_tau, -config_.pitch_ff_max_torque, config_.pitch_ff_max_torque);
+  }
+
+ private:
+  Config config_{};
+};
+
 }  // namespace xyber_x1_infer::rl_control_module
