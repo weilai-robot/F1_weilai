@@ -16,10 +16,10 @@ template<class A,class B>double error(const A& a,const B& b){
 }
 int main(int argc,char**argv){
   try{
-    if(argc<4)throw std::runtime_error("usage: offline_check fixture.bin gait.bin policy.onnx [onnxruntime.dll]");
+    if(argc<6)throw std::runtime_error("usage: offline_check fixture.bin gait.bin policy.onnx deploy_support replay_support [onnxruntime.dll]");
 #ifdef _WIN32
-    if(argc<5)throw std::runtime_error("Windows test requires ORT DLL path");
-    HMODULE dll=LoadLibraryA(argv[4]);if(!dll)throw std::runtime_error("Cannot load ORT DLL");
+    if(argc<7)throw std::runtime_error("Windows test requires ORT DLL path");
+    HMODULE dll=LoadLibraryA(argv[6]);if(!dll)throw std::runtime_error("Cannot load ORT DLL");
     using GetApi=const OrtApiBase*(ORT_API_CALL*)();
     auto get=reinterpret_cast<GetApi>(GetProcAddress(dll,"OrtGetApiBase"));
     if(!get)throw std::runtime_error("Missing OrtGetApiBase");Ort::InitApi(get()->GetApi(ORT_API_VERSION));
@@ -33,8 +33,13 @@ int main(int argc,char**argv){
     auto reversed=names;std::reverse(reversed.begin(),reversed.end());
     std::array<bool,J>ankle{};for(size_t i=0;i<J;++i)ankle[i]=names[i].find("_ankle_")!=std::string::npos;
     CyclicGait gait(argv[2],anchor);PolicyCore core(cfg);OnnxPolicy policy(argv[3]);
-    gait.reset(0);const auto preparation=gait.reference().q;
-    bool entry_guard=max_joint_error(preparation,preparation)==0;
+    const auto deploy_support=std::stoul(argv[4]);
+    gait.reset(deploy_support);
+    const auto entry_frame=gait.phase();
+    const auto preparation=gait.reference().q;
+    gait.request(0,false);gait.step();
+    bool entry_guard=gait.phase()==entry_frame&&gait.rate()==0&&
+        max_joint_error(preparation,gait.reference().q)==0;
     // Exercise each joint so a partial-body preparation pose cannot pass unnoticed.
     for(size_t i=0;i<J;++i){
       auto inside=preparation,outside=preparation,invalid=preparation;
@@ -43,6 +48,7 @@ int main(int argc,char**argv){
         max_joint_error(outside,preparation)>.25f&&max_joint_error(invalid,preparation)>.25f;
     }
     const auto gait_sha=sha256_file(argv[2]),policy_sha=sha256_file(argv[3]);
+    gait.reset(std::stoul(argv[5]));
     double obs_error=0,raw_error=0,target_error=0,gyro_error=0,reference_error=0,clock_error=0,actuation_error=0;
     bool fault_zero=true;
     for(uint32_t row=0;row<rows;++row){
@@ -91,7 +97,9 @@ int main(int argc,char**argv){
       <<",\"max_abs_pelvis_gyro_error\":"<<gyro_error<<",\"max_abs_reference_error\":"<<reference_error
       <<",\"max_abs_clock_error\":"<<clock_error<<",\"malformed_inputs_rejected\":"<<rejects
       <<",\"max_abs_ankle_command_error\":"<<actuation_error<<",\"mixed_actuation_and_zero_torque_passed\":"<<(fault_zero?"true":"false")
-      <<",\"support0_entry_guard_passed\":"<<(entry_guard?"true":"false")
+      <<",\"initial_support_index\":"<<deploy_support
+      <<",\"initial_support_frame\":"<<entry_frame
+      <<",\"entry_guard_passed\":"<<(entry_guard?"true":"false")
       <<",\"threshold\":0.0001,\"passed\":"<<(passed?"true":"false")<<"}\n";
     return passed?0:1;
   }catch(const std::exception&e){std::cerr<<e.what()<<'\n';return 2;}

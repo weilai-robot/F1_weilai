@@ -4,7 +4,7 @@
   "package_files": {
     "policy.onnx": "cf83532de43a4eff8307f3ed50d913ad931ded13883b0267b2024efb752e8252",
     "gait.bin": "2ccf247872d8353abd611b99ac27697bf53bb785013a80e5a189f0db04df0cf1",
-    "deploy.yaml": "afa31dc123ff2b4569ed02954b2fe9fdb4b6a806bde7525ae0df68553ee31377"
+    "deploy.yaml": "ad01346105b4885f657a90ab3caaeddab952fe733367272a4c698f78da7f46b1"
   },
   "onnx_parity": {
     "probes": 64,
@@ -14,6 +14,7 @@
   },
   "original_csv_identity": {
     "frames": 2100,
+    "first_reference_frame": 31.0,
     "original_csv_q_max_abs_error": 2.9793004729938843e-08,
     "original_csv_action_max_abs_error": 0.0
   },
@@ -30,7 +31,9 @@
     "malformed_inputs_rejected": 3,
     "max_abs_ankle_command_error": 6.43730163574e-05,
     "mixed_actuation_and_zero_torque_passed": true,
-    "support0_entry_guard_passed": true,
+    "initial_support_index": 1,
+    "initial_support_frame": 62,
+    "entry_guard_passed": true,
     "threshold": 0.0001,
     "passed": true
   },
@@ -54,29 +57,30 @@
   "physical_encoder_direction_and_IMU_mount_validation": "pending_hardware",
   "passed": true,
   "sources": {
-    "src/module/control_module/cfg/rl_x1.yaml": "d20df0455301149e1859673476c557e0751fe2958b0c38a0669946c9a9fbf09b",
-    "src/module/control_module/cfg/rl_x1_sim.yaml": "f792591a2256f4f5a1a414873593215a85c2a649a873c5327893be6056d2bd87",
+    "src/module/control_module/cfg/rl_x1.yaml": "928056e95893f5705027e4c02717088420d894e28ab18d766f67f93043d607c4",
+    "src/module/control_module/cfg/rl_x1_sim.yaml": "43191e2acb1a9aae1586f7f1097fc344e88406001c06f528fd48ca6db6144c72",
     "src/module/control_module/CMakeLists.txt": "84f3b98f4dfef64c0b11799bb43b018b289015c1166f390624a69c8b6ca41319",
-    "src/module/control_module/include/control_module/beyond_mimic_controller.h": "5acc04a0649d0fcd9edd9f3b82ba3e005dc586e034ec89de02b900bf725ec952",
+    "src/module/control_module/include/control_module/beyond_mimic_controller.h": "519184dc05051ce5cc500527bd1960679784e79903753378d067aa48967283ef",
     "src/module/control_module/include/control_module/beyond_mimic_cyclic.h": "f21c28f0c0f81c6d8812d3d8b27a872a22f29f9f103920923748409453aa167c",
     "src/module/control_module/include/control_module/beyond_mimic_math.h": "f54cea417a069680e0de666ea88424050afadc7b9b14b87fc6f99103486a90fd",
     "src/module/control_module/include/control_module/beyond_mimic_policy.h": "e42841a37f5e999fbedaa6df42fd5a7e909c2c0b0546b7e88a51a90b773419b8",
     "src/module/control_module/include/control_module/beyond_mimic_sha256.h": "6c1b9ea575d806a7aeabb1c57703d798134c6d49949407369c7d6bb1e8130992",
     "src/module/control_module/include/control_module/beyond_mimic_stand_controller.h": "91634b00c62f45152708359e0ccc87af9fa62a648ae45f5a3637066c706cf9f7",
+    "src/module/control_module/include/control_module/control_module.h": "bed89108f0756b434c782664dfa043a26acb6eca2f1f0d2470d7654a5edae188",
     "src/module/control_module/include/control_module/controller_base.h": "793c11d4afed62c3002e5167527cccb7e004255f0e1d6f9fd242f960cf616fcf",
     "src/module/control_module/include/control_module/state_machine.h": "0f8bdc33e78e8608876eedabcf4ef00b0a56c4df8779166ed6fafc11a85e3f33",
-    "src/module/control_module/src/beyond_mimic_controller.cc": "01e0d0b7e0567f38ff8a9ed7aea7c8c6352ed0a0f201084681dee5268e612308",
-    "src/module/control_module/src/beyond_mimic_stand_controller.cc": "6715871549b094a7f684ae8931fc22308fb220c41f49bfb95fe741f59316642b",
-    "src/module/control_module/src/control_module.cc": "95259247ab7f9ded03e22201968f020a6eead7956146dfae862f244160693d5a",
+    "src/module/control_module/src/beyond_mimic_controller.cc": "bb377057ea27fc2701cf6213c216521348f6e66336341f051adc2575803a061d",
+    "src/module/control_module/src/beyond_mimic_stand_controller.cc": "56aa71f4c846aa1b25b4dbc6163cf89b3b5d7c343a9259763e206bce335e93e2",
+    "src/module/control_module/src/control_module.cc": "07ea889228a83256b8ff6d1c7386366ed8c5016f06e3c98936529a5ebd207951",
     "src/module/dcu_driver_module/cfg/dcu_x1.yaml": "1fa8d4a217576dab6816e0e0832dbfe58873ccf206a441bd72fd7433eb4026bd",
     "src/module/dcu_driver_module/src/lumbar_kinematics.cc": "3eec9d81c32916b5f7db2851228524782031138b8b003b2df9c7f30d41d485ed",
     "src/module/dcu_driver_module/src/lumbar_transmission.cc": "cf5f1b30080a7c86ed60537a1e7d36b5b13f09f778e62407c10e5bcab26ca1b9",
     "src/module/joy_stick_module/cfg/joy_x1.yaml": "22ced84632dcc62a542343af4d7d119dce5f71e43eba4c4c1e68d29e6144ee2c",
     "tools/beyondmimic/capture_replay_inputs.py": "786ba7422de3d09f35c4f0542f61ede32c9c990d26793550f0ef9b3d513b30b5",
-    "tools/beyondmimic/export_package.py": "0a5e9cd6c73953402fdf25248d3c7da9d13f75685cfa4a8bef7a66a603cb2593",
-    "tools/beyondmimic/make_fixture.py": "4cabdcdf0482aa06c73ca5407bd70d35d1ae494fa7c3a62725a6787f869e0078",
-    "tools/beyondmimic/offline_check.cc": "6358a52df1c567dcd38500a7999460d6e6aad756dc41aeeda293a2c54e7d2b9b",
-    "tools/beyondmimic/run_checks.py": "aaa9da157b393f3e6acecabb57248ccf389f18809c1e74b45ba0f2d14b9db6e7",
+    "tools/beyondmimic/export_package.py": "f542abadbf1af7a93bde96989b5900ae2bc289accb9a150fed59d3b5805cba7d",
+    "tools/beyondmimic/make_fixture.py": "4a60e81eb4e1bfcaa257b72f7aa590b6edbef7ea4ba4f410d66ca7528a1af43f",
+    "tools/beyondmimic/offline_check.cc": "11be55a47b045bb92c60c72de7911db38322446b8a1883bce72ce035f658067d",
+    "tools/beyondmimic/run_checks.py": "2563e7850b24af1c65b60ad972ca220e8d18f38b2405039a84ef1001706dcfc3",
     "tools/beyondmimic/transmission_check.cc": "693d464499c62cfec53a84d2f43a2adf111a882bafc85e49590a829a25e41bab"
   }
 }

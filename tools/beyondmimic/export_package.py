@@ -70,6 +70,7 @@ def main():
     ap.add_argument('--checkpoint',type=Path,required=True)
     ap.add_argument('--output',type=Path,required=True)
     ap.add_argument('--urdf',type=Path,required=True,help='Exact checkpoint-bound URDF for torso/pelvis FK')
+    ap.add_argument('--initial-support-index',type=int,default=1,help='Gait support slot used by both BM stand and walk')
     args=ap.parse_args()
     saved=torch.load(args.checkpoint,map_location='cpu',weights_only=False)
     rt=saved['infos']['f1_runtime']; ctrl=rt['control']; motion=rt['motion']
@@ -107,6 +108,8 @@ def main():
         raise ValueError('Motion shape mismatch')
     if bodies!=len(rt['body_names']):raise ValueError('Motion body order not explicit')
     supports=np.asarray(motion['support_frames'],dtype='<u4').reshape(-1)
+    if not 0<=args.initial_support_index<len(supports):
+        raise ValueError('Initial support index is not in the checkpoint gait')
     limits=array(rt['command_limits'])
     if limits.shape!=(3,2) or np.any(limits[1:]!=0):raise ValueError('Forward-only contract required')
     fps_values=array(motion['fps']).reshape(-1)
@@ -127,8 +130,8 @@ def main():
         'actor_observation_contract':rt['actor_observation_contract'],'policy_dt':dt,
         'command_limits':limits.tolist(),'phase_acceleration':float(rt['phase_acceleration']),
         'nominal_reference_speed_mps':nominal,
-        'support_frames':supports.tolist(),'frames':frames,'fps':fps,'initial_support_index':0,
-        'support0_frame':int(supports[0]),'support0_joint_pos':q[int(supports[0])].tolist(),
+        'support_frames':supports.tolist(),'frames':frames,'fps':fps,
+        'initial_support_index':args.initial_support_index,
         'policy_file':'policy.onnx','gait_file':'gait.bin','checkpoint_iteration':int(saved['iter']),
         'checkpoint_sha256':digest(args.checkpoint),'reference_sha256':rt['reference_sha256'],
         'urdf_sha256':rt['urdf_sha256'],'software_lpf':False,

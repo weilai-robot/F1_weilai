@@ -36,4 +36,5 @@ with a.output.open('wb') as f:
         for key in ['ref_anchor','pelvis_w']:write(f,trace[key][i],'<f8')
         for key in ['obs','raw','target']:write(f,trace[key][i],'<f4')
         write(f,[float(row['command_vx']),row['walk_enabled'].lower()=='true',float(row['phase']),float(row['reference_rate'])],'<f4')
-print(json.dumps({'frames':n,'original_csv_q_max_abs_error':q_error,'original_csv_action_max_abs_error':action_error}))
+print(json.dumps({'frames':n,'first_reference_frame':float(rows[0]['phase']),
+    'original_csv_q_max_abs_error':q_error,'original_csv_action_max_abs_error':action_error}))

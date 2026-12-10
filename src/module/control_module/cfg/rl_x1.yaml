@@ -59,7 +59,7 @@ robot_states:
 # ↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑
 
 
-  # Dedicated full-body support0 preparation, independent of legacy stand.
+  # Dedicated full-body preparation from the packaged initial support pose.
   bm_stand:
     trigger_topic: /bm_stand_mode
     pre_states: [zero, bm_walk]

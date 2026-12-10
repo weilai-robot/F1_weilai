@@ -33,6 +33,11 @@ def main():
     fixture=a.work/'fixture.bin'
     identity=json.loads(run([sys.executable,ROOT/'tools/beyondmimic/make_fixture.py',
         '--inputs',a.inputs,'--states',a.states,'--package',a.package,'--output',fixture]))
+    package=yaml.safe_load((a.package/'deploy.yaml').read_text(encoding='utf-8-sig'))
+    support_frames=package['support_frames']
+    initial_support=package['initial_support_index']
+    assert 0<=initial_support<len(support_frames)
+    replay_support=support_frames.index(identity['first_reference_frame'])
     if shutil.which('c++'):compiler=[shutil.which('c++')]
     else:
         import ziglang
@@ -46,7 +51,7 @@ def main():
     offline=a.work/('offline_check'+ext)
     link=[] if os.name=='nt' else ['-L'+str(CONTROL/'third_party/lib'),'-lonnxruntime','-Wl,-rpath,'+str(CONTROL/'third_party/lib')]
     run([*compiler,*flags,ROOT/'tools/beyondmimic/offline_check.cc',*link,'-o',offline],env)
-    args=[offline,fixture,a.package/'gait.bin',a.package/'policy.onnx']
+    args=[offline,fixture,a.package/'gait.bin',a.package/'policy.onnx',initial_support,replay_support]
     if os.name=='nt':
         import onnxruntime
         args.append(Path(onnxruntime.__file__).parent/'capi/onnxruntime.dll')
@@ -83,9 +88,8 @@ def main():
     joy=yaml.safe_load((ROOT/'src/module/joy_stick_module/cfg/joy_x1.yaml').read_text(encoding='utf-8-sig'))
     topics={item['topic_name']:item['buttons'] for item in joy['float_pubs']}
     assert topics['/bm_stand_mode']==[0] and topics['/zero_mode']==[1] and topics['/bm_walk_mode']==[3]
-    package=yaml.safe_load((a.package/'deploy.yaml').read_text(encoding='utf-8-sig'))
-    assert package['support0_frame']==package['support_frames'][0]
-    assert len(package['support0_joint_pos'])==29 and parity['support0_entry_guard_passed']
+    assert parity['initial_support_index']==initial_support
+    assert parity['initial_support_frame']==support_frames[initial_support] and parity['entry_guard_passed']
     assert cfg['apply_imu_offset_on_start'] is False and cfg['imu_freeze_timeout_ms']==100
     assert cfg['ankle_motor_boundary_guard']['enabled']
     report={'format':'f1_beyondmimic_offline_validation_v1','checkpoint_sha256':manifest['checkpoint_sha256'],
@@ -97,6 +101,7 @@ def main():
         'passed':True}
     sources=[*list((CONTROL/'include/control_module').glob('beyond_mimic*.h')),
         *list((CONTROL/'src').glob('beyond_mimic*.cc')),CONTROL/'src/control_module.cc',
+        CONTROL/'include/control_module/control_module.h',
         CONTROL/'include/control_module/controller_base.h',CONTROL/'include/control_module/state_machine.h',
         CONTROL/'CMakeLists.txt',DRIVER/'src/lumbar_transmission.cc',
         DRIVER/'src/lumbar_kinematics.cc',DRIVER/'cfg/dcu_x1.yaml',

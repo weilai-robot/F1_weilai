@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -43,7 +44,6 @@ class ControlModule : public aimrt::ModuleBase {
   StateMachine state_machine_;
   std::set<std::string> trigger_topics_;//// 添加重复的 trigger_topic 会报错，这里用 set 来存储
   std::map<std::string, std::shared_ptr<ControllerBase>> controller_map_;
-  std::unordered_map<std::string, int> joint_state_index_map_;
   std::unordered_map<std::string, int> joint_cmd_index_map_;
   std::map<std::string, double> joint_offset_map_;
 
@@ -52,6 +52,8 @@ class ControlModule : public aimrt::ModuleBase {
   int32_t rt_priority_{};  // rl_control_pub_thread 实时优先级（SCHED_FIFO）
   int32_t bind_cpu_{};     // rl_control_pub_thread 绑核
   std::atomic_bool run_flag_{true};
+  std::promise<void> main_loop_done_;
+  std::future<void> main_loop_done_future_;
   std::mutex pending_mutex_;
   std::vector<std::string> pending_events_;
   std::atomic_bool pending_switch_{false};

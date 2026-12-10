@@ -60,11 +60,12 @@ input includes the unscaled previous raw action. Normalization is inside ONNX.
   `./log/beyondmimic/`; dropped frames are recorded.
 
 `bm_walk` is available in real/simulation control YAML. Enter only from `bm_stand`.
-`pd_bm_stand` loads all29 support0 joint targets and gains from the same SHA-checked
-package; support0 is frame31 in the bundled gait. It uses the existing PD controller's
+`pd_bm_stand` loads all29 joint targets and gains from the same SHA-checked package
+as `bm_walk`. Both use `initial_support_index` to select the pose from `gait.bin`.
+The bundled package starts from support1 (frame62). Preparation uses the PD controller's
 2-second interpolation. Original `pd_stand` targets/gains remain unchanged.
 Before committing a transition, fresh named joint feedback must satisfy
-`max(abs(q - support0)) <= entry_pose_tolerance_rad` (configured0.25rad). Rejection
+`max(abs(q - initial_support_pose)) <= entry_pose_tolerance_rad` (configured0.25rad). Rejection
 keeps `bm_stand` active and logs the error; the first inference also rechecks it.
 Button0/A publishes `/bm_stand_mode`; button1/B publishes `/zero_mode`;
 button3/Y publishes `/bm_walk_mode`; LB/button4 enables velocity commands.
@@ -76,7 +77,7 @@ handover, so holding a stale stick command cannot start the gait on entry.
 
 The controller forces lateral/yaw commands to zero and bounds forward speed by
 the package. The existing joystick forward ceiling0.5 is retained as the initial
-slow-speed setting. `initial_support_index=0` is distinct from the training
+slow-speed setting. `initial_support_index` is distinct from the training
 GO/STOP sampling probability. No training or model update is performed here.
 
 ## Export and verify without hardware
@@ -86,7 +87,7 @@ checkpoint's exact bound URDF, not an arbitrary newer model:
 
 ```sh
 python tools/beyondmimic/export_package.py --checkpoint /path/model_3000.pt \
-  --urdf /path/checkpoint_bound_F1.urdf \
+  --urdf /path/checkpoint_bound_F1.urdf --initial-support-index 1 \
   --output src/module/control_module/policy/f1_beyondmimic
 ```
 
@@ -113,7 +114,8 @@ and runs the actual shared C++ kernel using deliberately reordered joint message
 It checks all2100 frames of observations, raw actions, targets, reference clock,
 torso/pelvis conversion, mixed ankle/serial actuation, zero-torque fallback,
 package SHA, malformed input rejection, configured direction routing and the
-actual driver lumbar/ankle kernels. Results and source hashes are in
+actual driver lumbar/ankle kernels. The configured entry support is checked
+separately from the start support of the recorded replay. Results and source hashes are in
 `validation/validation.json`. Kernel tests use ONNX Runtime1.19.2.
 
 Linux can build the standalone checkers with
@@ -133,7 +135,7 @@ scene also needs29-DOF F1 feedback and the declared torso IMU frame; adding the 
 YAML entry does not certify the existing X1 simulator scene as F1-equivalent.
 
 The proposed hardware sequence remains pending owner operation: on the suspension
-rig press B for zero, then A for `bm_stand` to interpolate into support0. Check
+rig press B for zero, then A for `bm_stand` to interpolate into the configured support1 pose. Check
 waist/ankle directions and IMU orientation; lower onto both feet and keep rig
 protection while settling. Press Y for stationary `bm_walk`, then LB plus a small
 forward command; release to stop. Assess controller handover and guard behavior

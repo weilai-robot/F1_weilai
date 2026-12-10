@@ -72,10 +72,7 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
         controller_map_[controller_name]->Init(iter->second);
       }
 
-      // 设置 joint_xxx_index_map_ 的尺度
-      for (const auto& joint : cfg_node["joint_list"]) {
-        joint_state_index_map_[joint.as<std::string>()] = -1;
-      }
+      // Build the command layout once. Feedback order is local to each received message.
       std::vector<std::string> joint_list = cfg_node["joint_list"].as<std::vector<std::string>>();
       for (size_t ii = 0; ii < joint_list.size(); ++ii) {
         joint_cmd_index_map_[joint_list[ii]] = ii;
@@ -93,7 +90,7 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
         [this](const std::shared_ptr<const geometry_msgs::msg::Twist>& msg) {
           auto controller_names = state_machine_.GetCurrentControllerNames();
           for (const auto& name : controller_names) {
-            controller_map_[name]->SetCmdData(*msg);
+            controller_map_.at(name)->SetCmdData(*msg);
           }
         });
 
@@ -109,26 +106,35 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
       subs_.push_back(core_.GetChannelHandle().GetSubscriber(cfg_node["sub_joint_state_name"].as<std::string>()));
       ret &= aimrt::channel::Subscribe<sensor_msgs::msg::JointState>(subs_.back(), 
         [this](const std::shared_ptr<const sensor_msgs::msg::JointState>& msg) {
-          // Rebuild for every message: publishers may reorder joints after reconnect.
-          if (msg->name.size() != msg->position.size() || msg->name.size() != msg->velocity.size()) {
+          const size_t count = msg->name.size();
+          if (count != msg->position.size() || count != msg->velocity.size() ||
+              (!msg->effort.empty() && count != msg->effort.size())) {
             AIMRT_ERROR("Invalid joint feedback lengths");
             return;
           }
-          {
-            joint_state_index_map_.clear();
-            for (size_t i = 0; i < msg->name.size(); i++) {
-              if (!joint_state_index_map_.emplace(msg->name[i], i).second) {
-                AIMRT_ERROR("Duplicate joint name in feedback");
-                return;
-              }
+          // Keep the index paired with this message, including during overlapping callbacks.
+          std::unordered_map<std::string, int> index_by_name;
+          index_by_name.reserve(count);
+          for (size_t i = 0; i < count; ++i) {
+            if (!index_by_name.emplace(msg->name[i], i).second) {
+              AIMRT_ERROR("Duplicate joint name in feedback");
+              return;
             }
           }
 
-          // 新设置的 offset
+          for (const auto& [name, index] : joint_cmd_index_map_) {
+            if (index_by_name.find(name) == index_by_name.end()) {
+              AIMRT_ERROR("Missing joint feedback: {}", name);
+              return;
+            }
+          }
+
           sensor_msgs::msg::JointState temp_msg = *msg;
+          // ROS JointState permits omitting effort. The PD controllers expect a full array.
+          if (temp_msg.effort.empty()) temp_msg.effort.resize(count, 0.0);
           for (const auto& joint : joint_offset_map_) {
-            auto it = joint_state_index_map_.find(joint.first);
-            if (it == joint_state_index_map_.end()) {
+            auto it = index_by_name.find(joint.first);
+            if (it == index_by_name.end()) {
               AIMRT_ERROR("Missing joint feedback: {}", joint.first);
               return;
             }
@@ -136,7 +142,7 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
           }
 
           for (const auto& controller : controller_map_) {
-            controller.second->SetJointStateData(temp_msg, joint_state_index_map_);
+            controller.second->SetJointStateData(temp_msg, index_by_name);
           }
         });
       AIMRT_CHECK_ERROR_THROW(ret, "Subscribe failed.");
@@ -159,7 +165,12 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
 bool ControlModule::Start() {
   AIMRT_INFO("thread safe [{}]", executor_.ThreadSafe());
   try {
-    executor_.Execute([this]() { MainLoop(); });
+    auto done = main_loop_done_.get_future();
+    executor_.Execute([this]() {
+      MainLoop();
+      main_loop_done_.set_value();
+    });
+    main_loop_done_future_ = std::move(done);
     AIMRT_INFO("Started succeeded.");
   } catch (const std::exception& e) {
     AIMRT_ERROR("Start failed, {}", e.what());
@@ -168,7 +179,10 @@ bool ControlModule::Start() {
   return true;
 }
 
-void ControlModule::Shutdown() { run_flag_.store(false); }
+void ControlModule::Shutdown() {
+  run_flag_.store(false);
+  if (main_loop_done_future_.valid()) main_loop_done_future_.wait();
+}
 
 bool ControlModule::MainLoop() {
   try {
@@ -220,10 +234,10 @@ bool ControlModule::MainLoop() {
             const auto now_state = state_machine_.GetCurrentState();
             const auto names = state_machine_.GetCurrentControllerNames();
             for (const auto& name : names) {
-              controller_map_[name]->RestartController();
+              controller_map_.at(name)->RestartController();
             }
             for (const auto& name : names) {
-              controller_map_[name]->SetTransitionStartCommand(prev_cmd, freq_);
+              controller_map_.at(name)->SetTransitionStartCommand(prev_cmd, freq_);
             }
             for (auto& [cname, ctrl] : controller_map_) {
               const bool active =
@@ -237,13 +251,16 @@ bool ControlModule::MainLoop() {
 
       auto controller_names = state_machine_.GetCurrentControllerNames();
       for (const auto& name : controller_names) {
-        controller_map_[name]->Update();
-        my_ros2_proto::msg::JointCommand tmp_cmd = controller_map_[name]->GetJointCmdData();
+        auto& controller = *controller_map_.at(name);
+        controller.Update();
+        my_ros2_proto::msg::JointCommand tmp_cmd = controller.GetJointCmdData();
         // 将 tmp_cmd 中的数据复制到 cmd_msg 中
         for (size_t ii = 0; ii < tmp_cmd.name.size(); ii++) {
           int index = joint_cmd_index_map_.at(tmp_cmd.name[ii]);
           cmd_msg.name[index] = tmp_cmd.name[ii];
-          cmd_msg.position[index] = tmp_cmd.position[ii] + joint_offset_map_[tmp_cmd.name[ii]];
+          const auto offset = joint_offset_map_.find(tmp_cmd.name[ii]);
+          cmd_msg.position[index] = tmp_cmd.position[ii] +
+                                    (offset == joint_offset_map_.end() ? 0.0 : offset->second);
           cmd_msg.velocity[index] = tmp_cmd.velocity[ii];
           cmd_msg.effort[index] = tmp_cmd.effort[ii];
           cmd_msg.damping[index] = tmp_cmd.damping[ii];

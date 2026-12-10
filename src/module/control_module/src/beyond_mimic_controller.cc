@@ -59,11 +59,8 @@ void BeyondMimicController::Init(const YAML::Node& node){
   gait_=std::make_unique<bm::CyclicGait>((dir/cfg["gait_file"].as<std::string>()).string(),cfg["anchor_body_index"].as<size_t>());
   policy_=std::make_unique<bm::OnnxPolicy>((dir/cfg["policy_file"].as<std::string>()).string());
   support_=cfg["initial_support_index"].as<size_t>();
-  if(support_!=0)throw std::runtime_error("Owner selected initial support0");
-  gait_->reset(support_);support0_target_=gait_->reference().q;
-  if(gait_->phase()!=cfg["support0_frame"].as<float>()||
-     bm::max_joint_error(support0_target_,Table(cfg,"support0_joint_pos"))!=0)
-    throw std::runtime_error("BM entry pose differs from gait support0");
+  gait_->reset(support_);
+  entry_pose_=gait_->reference().q;
   entry_pose_tolerance_rad_=node["entry_pose_tolerance_rad"].as<double>();
   if(!std::isfinite(entry_pose_tolerance_rad_)||entry_pose_tolerance_rad_<=0)
     throw std::runtime_error("Invalid BM entry pose tolerance");
@@ -102,7 +99,8 @@ void BeyondMimicController::Init(const YAML::Node& node){
   diag_enabled_=node["diag_conf"]["enabled"].as<bool>();diag_dir_=node["diag_conf"]["output_dir"].as<std::string>();
   if(diag_enabled_){worker_running_.store(true);worker_=std::thread([this]{WriterLoop();});}
   RestartController();
-  AIMRT_INFO("[BM] normalized616->29, policy50Hz, support0, software LPF disabled; policy={}",(dir/"policy.onnx").string());
+  AIMRT_INFO("[BM] normalized616->29, policy50Hz, support{} frame {}, software LPF disabled; policy={}",
+             support_,gait_->phase(),(dir/"policy.onnx").string());
 }
 
 bool BeyondMimicController::CanEnter(std::string* reason)const{
@@ -115,9 +113,9 @@ bool BeyondMimicController::CanEnter(std::string* reason)const{
   {std::shared_lock<std::shared_mutex> lock(imu_mutex_);
     if(!imu_ready_||std::chrono::duration<double>(now-imu_time_).count()>timeout_s_)
       return reject("Missing/stale IMU feedback");}
-  const double error=bm::max_joint_error(q,support0_target_);
+  const double error=bm::max_joint_error(q,entry_pose_);
   if(error>entry_pose_tolerance_rad_){
-    std::ostringstream text;text<<"support0 max joint error "<<error<<" rad exceeds "<<entry_pose_tolerance_rad_<<" rad; remain in bm_stand";
+    std::ostringstream text;text<<"support"<<support_<<" max joint error "<<error<<" rad exceeds "<<entry_pose_tolerance_rad_<<" rad; remain in bm_stand";
     return reject(text.str());
   }
   return true;
@@ -175,17 +173,17 @@ void BeyondMimicController::Fail(int code,const char* why){
 }
 void BeyondMimicController::Update(){
   const auto now=Clock::now();bool ready=false;
+  bm::Snapshot measured;
+  // Check freshness and copy the snapshot under the same lock.
   {std::shared_lock<std::shared_mutex> lock(joint_state_mutex_);
+    measured.q=snapshot_.q;measured.dq=snapshot_.dq;
     ready=joint_ready_&&std::chrono::duration<double>(now-joint_time_).count()<=timeout_s_;}
   {std::shared_lock<std::shared_mutex> lock(imu_mutex_);raw_imu_=imu_data_;
     ready=ready&&imu_ready_&&std::chrono::duration<double>(now-imu_time_).count()<=timeout_s_;}
   if(!ready){if(!first_)Fail(1,"Missing/stale feedback");diag_staged_=tick_%20==0;++tick_;return;}
-  // Take a coherent named-joint snapshot; callbacks never mutate the RT snapshot used below.
-  bm::Snapshot measured;
-  {std::shared_lock<std::shared_mutex> lock(joint_state_mutex_);measured.q=snapshot_.q;measured.dq=snapshot_.dq;}
   try{
-    if(first_&&bm::max_joint_error(measured.q,support0_target_)>entry_pose_tolerance_rad_)
-      Fail(5,"Support0 pose changed after entry check");
+    if(first_&&bm::max_joint_error(measured.q,entry_pose_)>entry_pose_tolerance_rad_)
+      Fail(5,"Support pose changed after entry check");
     bm::Vec4d torso{raw_imu_.orientation.w,raw_imu_.orientation.x,raw_imu_.orientation.y,raw_imu_.orientation.z};
     bm::Vec3d gyro{raw_imu_.angular_velocity.x-gyro_bias_[0],raw_imu_.angular_velocity.y-gyro_bias_[1],raw_imu_.angular_velocity.z-gyro_bias_[2]};
     double norm=0;for(double v:torso){if(!std::isfinite(v))throw std::runtime_error("Invalid IMU quaternion");norm+=v*v;}

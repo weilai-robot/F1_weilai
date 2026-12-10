@@ -37,7 +37,7 @@ class BeyondMimicController : public ControllerBase {
   void InitializeLevel();
   void Fail(int,const char*);
   beyond_mimic::Config config_;
-  beyond_mimic::Joints support0_target_{};
+  beyond_mimic::Joints entry_pose_{};
   double entry_pose_tolerance_rad_=.25;
   std::unique_ptr<beyond_mimic::CyclicGait>gait_;
   std::unique_ptr<beyond_mimic::PolicyCore>core_;

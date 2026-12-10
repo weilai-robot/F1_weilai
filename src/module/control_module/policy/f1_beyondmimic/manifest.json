@@ -2,7 +2,7 @@
   "format": "f1_beyondmimic_package_v1",
   "checkpoint_iteration": 3000,
   "checkpoint_sha256": "7ac83ee9a95c16762a67d4f6ccb3811f225cd99b0411c1fabdbb67d5c6690cbb",
-  "source_exporter_sha256": "0a5e9cd6c73953402fdf25248d3c7da9d13f75685cfa4a8bef7a66a603cb2593",
+  "source_exporter_sha256": "f542abadbf1af7a93bde96989b5900ae2bc289accb9a150fed59d3b5805cba7d",
   "onnxruntime_version": "1.19.2",
   "torch_version": "2.14.1+cpu",
   "onnx_parity": {
@@ -15,6 +15,6 @@
   "files": {
     "policy.onnx": "cf83532de43a4eff8307f3ed50d913ad931ded13883b0267b2024efb752e8252",
     "gait.bin": "2ccf247872d8353abd611b99ac27697bf53bb785013a80e5a189f0db04df0cf1",
-    "deploy.yaml": "afa31dc123ff2b4569ed02954b2fe9fdb4b6a806bde7525ae0df68553ee31377"
+    "deploy.yaml": "ad01346105b4885f657a90ab3caaeddab952fe733367272a4c698f78da7f46b1"
   }
 }
