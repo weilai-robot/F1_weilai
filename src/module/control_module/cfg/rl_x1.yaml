@@ -235,14 +235,14 @@ controllers:
                                 [0.8, -1.5, -0.8, 1.5],
                                 [1.0, -1.5,  0.0, 1.5]]
 
-  # walk（100 Hz 模型块，真机默认 r15_A_8500）
+  # walk（100 Hz 模型块，真机默认 stage1_v2_9000）
   rl_walk_leg:
     joint_list: [left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_pitch_joint, left_ankle_pitch_joint, left_ankle_roll_joint,
                 right_hip_pitch_joint, right_hip_roll_joint, right_hip_yaw_joint, right_knee_pitch_joint, right_ankle_pitch_joint, right_ankle_roll_joint]
     init_state: [-0.28649936, 0.0,  0.0, 0.49, -0.20350064, 0.0,
                 -0.28649936, 0.0,  0.0, 0.49, -0.20350064, 0.0]
     # ===== 模型块（整块注释切换）：模型标签 + ONNX 路径 + 该路线 Kp/Kd =====
-    # 当前启用：r18_7500（辨识后增益）。切换时注释当前组、启用目标组。
+    # 当前启用：stage1_v2_9000（r11 6000 + stage1_v2 3000，辨识后增益，无 q_des 硬截断，实测姿态双约束）。切换时注释当前组、启用目标组。
     # 顺序与 joint_list 一致：hip_pitch / hip_roll / hip_yaw / knee_pitch / ankle_pitch / ankle_roll，左右同值。
     # --- 组 1: r11_6000（辨识前增益） ---
     # model_label: r11_6000
@@ -273,12 +273,12 @@ controllers:
     # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
     #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
     # --- 组 5: r15_A_8500（并联踝限幅 A，r14 6000 + 2500） ---
-    model_label: r15_A_8500
-    policy_file: cfg/control_module/policy/rl_walk_leg_r15_A_8500.onnx
-    stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
-                 70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
-    damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
-                 9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
+    # model_label: r15_A_8500
+    # policy_file: cfg/control_module/policy/rl_walk_leg_r15_A_8500.onnx
+    # stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
+    #              70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
+    # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
+    #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
     # --- 组 6: r18_7500（R18 低抬脚，r14 6000 + 1500） ---
     # model_label: r18_7500
     # policy_file: cfg/control_module/policy/rl_walk_leg_r18_7500.onnx
@@ -286,6 +286,13 @@ controllers:
     #              70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
     # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
     #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
+    # --- 组 7: stage1_v2_9000（r11 6000 + exp_003 stage1_v2 3000，新辨识DR+2ms踝滞后+实测姿态双约束+关w60） ---
+    model_label: stage1_v2_9000
+    policy_file: cfg/control_module/policy/rl_walk_leg_stage1_v2_9000.onnx
+    stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
+                 70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
+    damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
+                 9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
     ankle_target_limit:
       enabled: false  # 不硬截断策略 q_des（支撑相 q_des 为虚拟力矩倾向，截断会掐死蹬伸/抗前倾力矩；物理越界由 dcu_x1.yaml 电机侧虚拟墙兜底）
       map_file: cfg/dcu_driver_module/ankle_f1.yaml

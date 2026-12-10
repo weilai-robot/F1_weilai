@@ -3,7 +3,7 @@ freq: 20   # 数据发布频率，单位：Hz
 # walk 速度来源（按 X 进入 walk 后生效，两段配置同时保留，改这一行并重启即可切换）：
 #   constant : 固定速度指令（下方 constant_velocity 段生效；进 walk 即匀速直行，摇杆无效）
 #   gear     : 摇杆档位遥控（下方 gear_mode 段生效；推过死区=档位速度、回中=0）
-walk_cmd_source: constant
+walk_cmd_source: gear
 
 float_pubs:
   - topic_name: /idle_mode
@@ -41,7 +41,7 @@ twist_pubs:
       deadzone: 0.2
       x_scale: 0.4
       x_neg_scale: 0.0
-      y_scale: 0.10
-      y_neg_scale: 0.10
+      y_scale: 0.20
+      y_neg_scale: 0.20
       z_scale: 0.2
       z_neg_scale: 0.2
