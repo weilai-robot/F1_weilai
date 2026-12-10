@@ -69,7 +69,6 @@ class Super29Controller final : public ControllerBase {
   std::array<double, 3> gravity_{}, angular_velocity_{}, gyro_bias_{};
   Super29GravityFilter gravity_filter_;
   Super29AnkleGuard ankle_guard_;
-  Super29AnkleFoamComp ankle_foam_comp_;
   std::array<double, 4> imu_quaternion_{};
   std::array<double, 3> imu_gyro_{}, imu_accel_{};
   std::array<double, 3> command_{}, command_min_{}, command_max_{}, command_slew_{};

@@ -60,7 +60,33 @@ Super29Controller::Super29Controller(bool use_sim_handles, int control_frequency
 }
 
 void Super29Controller::Init(const YAML::Node& cfg) {
-  const auto params = YAML::LoadFile(cfg["params_file"].as<std::string>());
+  // 支持通过 active_model + models 映射一行切换策略版本（如 "4.1r" / "4.2"），
+  // 未配置 active_model 时向后兼容旧版 params_file + onnx_conf.policy_file。
+  std::string active_model = "default";
+  std::string params_path;
+  std::string policy_path;
+  if (const auto active = cfg["active_model"]) {
+    active_model = active.as<std::string>();
+    const auto models = cfg["models"];
+    if (active_model.empty() || !models || !models.IsMap() || !models[active_model]) {
+      throw std::runtime_error("super_29: unknown active_model '" + active_model + "'");
+    }
+    const auto selected = models[active_model];
+    params_path = selected["params_file"].as<std::string>();
+    policy_path = selected["policy_file"].as<std::string>();
+  } else {
+    params_path = cfg["params_file"].as<std::string>();
+    policy_path = cfg["onnx_conf"]["policy_file"].as<std::string>();
+  }
+  if (params_path.empty() || policy_path.empty()) {
+    throw std::runtime_error("super_29: empty params_file or policy_file");
+  }
+  const auto params = YAML::LoadFile(params_path);
+  std::string onnx_sha_short = "unknown";
+  if (const auto sha = params["onnx_sha256"]) {
+    const auto full = sha.as<std::string>();
+    onnx_sha_short = full.substr(0, std::min<std::size_t>(8, full.size()));
+  }
   const auto joints = params["joints"];
   if (!joints.IsSequence() || joints.size() != kJoints) {
     throw std::runtime_error("super_29: expected exactly 29 policy joints");
@@ -167,36 +193,6 @@ void Super29Controller::Init(const YAML::Node& cfg) {
   }
   ankle_guard_.Configure(ankle_cfg);
 
-  // 解析厚海绵垫脚踝临时补偿参数（方案 A+B：脚踝 pitch PD 增益覆盖 + 1 kHz 速度门控骨盆俯仰前馈阻尼）。
-  Super29AnkleFoamComp::Config foam_cfg;
-  if (const auto foam = cfg["ankle_foam_comp_conf"]) {
-    if (foam["enabled"]) foam_cfg.enabled = foam["enabled"].as<bool>();
-    if (foam["ankle_pitch_kp"]) foam_cfg.ankle_pitch_kp = foam["ankle_pitch_kp"].as<double>();
-    if (foam["ankle_pitch_kd"]) foam_cfg.ankle_pitch_kd = foam["ankle_pitch_kd"].as<double>();
-    if (foam["pitch_ff_kp"]) foam_cfg.pitch_ff_kp = foam["pitch_ff_kp"].as<double>();
-    if (foam["pitch_ff_kd"]) foam_cfg.pitch_ff_kd = foam["pitch_ff_kd"].as<double>();
-    if (foam["pitch_ff_max_torque"]) {
-      foam_cfg.pitch_ff_max_torque = foam["pitch_ff_max_torque"].as<double>();
-    }
-    if (foam["cmd_fade_speed"]) foam_cfg.cmd_fade_speed = foam["cmd_fade_speed"].as<double>();
-  }
-  if (!std::isfinite(foam_cfg.ankle_pitch_kp) || foam_cfg.ankle_pitch_kp <= 0.0 ||
-      !std::isfinite(foam_cfg.ankle_pitch_kd) || foam_cfg.ankle_pitch_kd < 0.0 ||
-      !std::isfinite(foam_cfg.pitch_ff_kp) || foam_cfg.pitch_ff_kp < 0.0 ||
-      !std::isfinite(foam_cfg.pitch_ff_kd) || foam_cfg.pitch_ff_kd < 0.0 ||
-      !std::isfinite(foam_cfg.pitch_ff_max_torque) || foam_cfg.pitch_ff_max_torque < 0.0 ||
-      !std::isfinite(foam_cfg.cmd_fade_speed) || foam_cfg.cmd_fade_speed < 0.0) {
-    throw std::runtime_error("super_29: invalid ankle_foam_comp_conf");
-  }
-  ankle_foam_comp_.Configure(foam_cfg);
-  if (foam_cfg.enabled) {
-    // 方案 A：仅覆盖左右脚踝俯仰 PD 参数，保留 params.yaml 原值，关闭开关即可一键恢复。
-    joints_[left_ankle_[0]].kp = foam_cfg.ankle_pitch_kp;
-    joints_[left_ankle_[0]].kd = foam_cfg.ankle_pitch_kd;
-    joints_[right_ankle_[0]].kp = foam_cfg.ankle_pitch_kp;
-    joints_[right_ankle_[0]].kd = foam_cfg.ankle_pitch_kd;
-  }
-
   // 解析腰部实测越限急停保护（与 params.yaml 策略目标限幅解耦，留足惯性刹车缓冲带）。
   LumbarGuardConfig lumbar_cfg;
   const int control_hz = decimation_ * kPolicyHz;
@@ -254,8 +250,7 @@ void Super29Controller::Init(const YAML::Node& cfg) {
   // 禁止 ORT 线程自旋，避免与实时控制核争抢 CPU。
   options.AddConfigEntry("session.intra_op.allow_spinning", "0");
   ort_env_ = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "super_29");
-  const auto path = cfg["onnx_conf"]["policy_file"].as<std::string>();
-  session_ = std::make_unique<Ort::Session>(*ort_env_, path.c_str(), options);
+  session_ = std::make_unique<Ort::Session>(*ort_env_, policy_path.c_str(), options);
   Ort::AllocatorWithDefaultOptions allocator;
   if (session_->GetInputCount() != 1 || session_->GetOutputCount() != 1 ||
       std::string(session_->GetInputNameAllocated(0, allocator).get()) != "obs" ||
@@ -279,12 +274,11 @@ void Super29Controller::Init(const YAML::Node& cfg) {
   }
   inference_worker_ = std::jthread([this](std::stop_token stop) { InferenceLoop(stop); });
   AIMRT_INFO(
-      "Loaded super_29: 29 joints, five proprio frames, 50 Hz, IMU frame {}, gravity_source {}, "
-      "ankle_guard {}, ankle_foam_comp {}(kp={:.1f},kd={:.1f},ff_kp={:.1f},ff_kd={:.1f}), "
+      "Loaded super_29 [model={}, sha={}]: policy={}, 29 joints, five proprio frames, 50 Hz, "
+      "IMU frame {}, gravity_source {}, ankle_guard {}, "
       "lumbar_guard(roll=[{:+.3f},{:+.3f}],pitch=[{:+.3f},{:+.3f}],debounce={}ticks)",
-      frame, gravity_source, ankle_cfg.enabled ? "on" : "off",
-      foam_cfg.enabled ? "on" : "off", joints_[left_ankle_[0]].kp, joints_[left_ankle_[0]].kd,
-      foam_cfg.pitch_ff_kp, foam_cfg.pitch_ff_kd, lumbar_guard_.roll_min, lumbar_guard_.roll_max,
+      active_model, onnx_sha_short, policy_path, frame, gravity_source,
+      ankle_cfg.enabled ? "on" : "off", lumbar_guard_.roll_min, lumbar_guard_.roll_max,
       lumbar_guard_.pitch_min, lumbar_guard_.pitch_max, lumbar_guard_.debounce_ticks);
 }
 
@@ -686,25 +680,17 @@ my_ros2_proto::msg::JointCommand Super29Controller::GetJointCmdData() {
   if (started_ && fault_ == Fault::None && has_previous_ && handover_tick_ < handover_steps_) {
     blend = static_cast<double>(++handover_tick_) / handover_steps_;
   }
-  // 1 kHz 并联脚踝边界软墙 + 厚海绵垫速度门控俯仰前馈阻尼（均在正常限幅与 200 ms 交接前合成）。
-  std::array<double, kJoints> ankle_extra_effort{};
-  if (fault_ == Fault::None && started_) {
-    if (ankle_guard_.Enabled()) {
-      const auto [lp_tau, lr_tau] = ankle_guard_.SoftWallTorque(
-          q_[left_ankle_[0]], dq_[left_ankle_[0]], q_[left_ankle_[1]], dq_[left_ankle_[1]]);
-      const auto [rp_tau, rr_tau] = ankle_guard_.SoftWallTorque(
-          q_[right_ankle_[0]], dq_[right_ankle_[0]], q_[right_ankle_[1]], dq_[right_ankle_[1]]);
-      ankle_extra_effort[left_ankle_[0]] += lp_tau;
-      ankle_extra_effort[left_ankle_[1]] += lr_tau;
-      ankle_extra_effort[right_ankle_[0]] += rp_tau;
-      ankle_extra_effort[right_ankle_[1]] += rr_tau;
-    }
-    if (ankle_foam_comp_.Enabled()) {
-      const double pitch_ff =
-          ankle_foam_comp_.PitchFeedforwardTorque(gravity_, angular_velocity_, command_);
-      ankle_extra_effort[left_ankle_[0]] += pitch_ff;
-      ankle_extra_effort[right_ankle_[0]] += pitch_ff;
-    }
+  // 1 kHz 并联脚踝边界软墙（在正常限幅与 200 ms 交接前合成）。
+  std::array<double, kJoints> ankle_wall_effort{};
+  if (fault_ == Fault::None && started_ && ankle_guard_.Enabled()) {
+    const auto [lp_tau, lr_tau] = ankle_guard_.SoftWallTorque(
+        q_[left_ankle_[0]], dq_[left_ankle_[0]], q_[left_ankle_[1]], dq_[left_ankle_[1]]);
+    const auto [rp_tau, rr_tau] = ankle_guard_.SoftWallTorque(
+        q_[right_ankle_[0]], dq_[right_ankle_[0]], q_[right_ankle_[1]], dq_[right_ankle_[1]]);
+    ankle_wall_effort[left_ankle_[0]] = lp_tau;
+    ankle_wall_effort[left_ankle_[1]] = lr_tau;
+    ankle_wall_effort[right_ankle_[0]] = rp_tau;
+    ankle_wall_effort[right_ankle_[1]] = rr_tau;
   }
   for (std::size_t i = 0; i < kJoints; ++i) {
     const auto& joint = joints_[i];
@@ -719,7 +705,7 @@ my_ros2_proto::msg::JointCommand Super29Controller::GetJointCmdData() {
     } else if (fault_ == Fault::None && started_) {
       if (joint.torque) {
         output_.effort[i] = std::clamp(
-            joint.kp * (target_[i] - q_[i]) - joint.kd * dq_[i] + ankle_extra_effort[i],
+            joint.kp * (target_[i] - q_[i]) - joint.kd * dq_[i] + ankle_wall_effort[i],
             -joint.effort, joint.effort);
       } else {
         output_.position[i] = target_[i];

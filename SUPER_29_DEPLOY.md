@@ -1,7 +1,9 @@
 # F1 SuperMimic 29 关节行走
 
-`super_29` 使用 `exp_sm_f1_4.1r` 的速度策略。部署模型和关节参数在
-`src/module/control_module/policy/super_29/`。`params.yaml` 记录模型和原始权重的 SHA-256，
+`super_29` 同时内置 `exp_sm_f1_4.1r` 与 `exp_sm_f1_4.2` 两套速度策略，存放在
+`src/module/control_module/policy/super_29/v4.1r/` 和 `v4.2/`。在 `rl_x1.yaml`（真机）或
+`rl_x1_sim.yaml`（仿真）中修改 `controllers.super_29.active_model`（`"4.1r"` 或 `"4.2"`，默认 `"4.2"`）
+即可一键切换并重启生效，无需重新编译。`params.yaml` 记录模型和原始权重的 SHA-256，
 以及训练关节顺序、默认姿态、逐关节动作缩放和 PD 参数。
 
 ## 模式和手柄
@@ -24,7 +26,6 @@
 消除 DCU 固件四元数假倾角偏置，再经腰部关节运动学反算骨盆观测；仿真配置直接使用骨盆 IMU 四元数（`gravity_source: quat`）。
 并联脚踝采用宽松 50 Hz 目标限幅（`pitch ∈ [-0.45, +0.50]`、`roll ∈ [-0.40, +0.40]`，保留正常步行 PD 平衡力矩）
 叠加 1 kHz 实测状态耦合边界软墙保护，确保不触发曲柄奇异和 FK 越表卸力。
-真机若脚底垫有厚海绵垫，可通过 `rl_x1.yaml` 中的 `ankle_foam_comp_conf` 开启临时补偿（覆盖脚踝 `pitch` PD 增益并叠加 1 kHz 速度门控骨盆俯仰前馈阻尼），撤垫后设 `enabled: false` 即可一键恢复原参。
 腰部横滚策略目标限幅收紧为 `[-0.25, +0.25]`，与 `lumbar_guard_conf` 实测急停阈值（`roll ∈ [-0.31, +0.295]`、`pitch ∈ [-0.22, +0.75]`、`50 ms` 防抖且回拉不累加）彻底解耦，避免惯性超调误卸力。
 在 Linux 带仿真编译的安装目录中用 `run_sim.sh` 检查三轴、松键、断连和模式退出。
 `run_main.sh --check-only` 可检查真机部署环境和模型路径。

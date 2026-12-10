@@ -83,6 +83,17 @@ def cmd_onnx_models(args):
         if p:
             print(p)
             found = True
+        # 兼容多版本可切换模型配置（active_model + models 映射），同时校验 active 与全部候选 ONNX
+        models = cdef.get("models")
+        if isinstance(models, dict):
+            active = cdef.get("active_model")
+            if active is not None and active not in models:
+                sys.stderr.write("[cfg_helper] 无效 active_model: %s\n" % active)
+                sys.exit(2)
+            for mdef in models.values():
+                if isinstance(mdef, dict) and mdef.get("policy_file"):
+                    print(mdef["policy_file"])
+                    found = True
     sys.exit(0 if found else 1)
 
 
