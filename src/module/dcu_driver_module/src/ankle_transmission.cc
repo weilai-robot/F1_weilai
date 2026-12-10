@@ -123,8 +123,8 @@ std::shared_ptr<const AnkleModel> LoadModel(const std::string& path) {
   return model;
 }
 
-ankle::Vec2 Lookup(const AnkleModel& model,const ankle::Vec2& raw_motor,bool left) {
-  Require(Finite(raw_motor),"Non-finite ankle motor feedback");
+const char* LookupError(const AnkleModel& model, const ankle::Vec2& raw_motor, bool left, ankle::Vec2& q) {
+  if (!Finite(raw_motor)) return "Non-finite ankle motor feedback";
   const ankle::Vec2 m=left?ankle::Vec2{-raw_motor[0],-raw_motor[1]}:raw_motor;
   ankle::Vec2 u{(m[0]-model.origin[0])/model.step,(m[1]-model.origin[1])/model.step};
   const std::array<std::size_t,2> shape{model.rows,model.columns};
@@ -132,8 +132,9 @@ ankle::Vec2 Lookup(const AnkleModel& model,const ankle::Vec2& raw_motor,bool lef
   ankle::Vec2 fraction{};
   for (std::size_t k=0;k<2;++k) {
     const double last=static_cast<double>(shape[k]-1);
-    Require(std::isfinite(u[k]) && u[k]>=-model.epsilon && u[k]<=last+model.epsilon,
-            "Ankle motor angle outside FK table node range");
+    if (!(std::isfinite(u[k]) && u[k]>=-model.epsilon && u[k]<=last+model.epsilon)) {
+      return "Ankle motor angle outside FK table node range";
+    }
     u[k]=std::clamp(u[k],0.0,last); // Only roundoff at an already-checked endpoint.
     base[k]=std::min(static_cast<std::size_t>(std::floor(u[k])),shape[k]-2);
     fraction[k]=u[k]-base[k];
@@ -143,16 +144,36 @@ ankle::Vec2 Lookup(const AnkleModel& model,const ankle::Vec2& raw_motor,bool lef
                                         i*model.columns+j+1,(i+1)*model.columns+j+1};
   const auto a=fraction[0],b=fraction[1];
   const std::array<double,4> weights{(1-a)*(1-b),a*(1-b),(1-a)*b,a*b};
-  ankle::Vec2 q{};
+  q = {};
   for (std::size_t k=0;k<4;++k) {
     q[0]+=weights[k]*model.table[indices[k]][0];
     q[1]+=weights[k]*model.table[indices[k]][1];
   }
-  Require(Finite(q) && Maximum(ankle::constraint_residual(model.right,q,m))<=model.interpolation_tolerance,
-          "Ankle interpolated FK violates the rod constraints");
+  if (!(Finite(q) && Maximum(ankle::constraint_residual(model.right,q,m))<=model.interpolation_tolerance)) {
+    return "Ankle interpolated FK violates the rod constraints";
+  }
   if (left) q[1]=-q[1];
+  return nullptr;
+}
+
+ankle::Vec2 Lookup(const AnkleModel& model, const ankle::Vec2& raw_motor, bool left) {
+  ankle::Vec2 q{};
+  if (const char* error = LookupError(model, raw_motor, left, q)) throw std::runtime_error(error);
   return q;
 }
+
+bool MatchesTarget(const AnkleModel& model, const ankle::Vec2& desired_q, const ankle::Vec2& recovered) {
+  return Maximum({recovered[0] - desired_q[0], recovered[1] - desired_q[1]}) <= model.roundtrip_tolerance;
+}
+
+ankle::Vec2 CheckedTargetMotors(const AnkleModel& model, const ankle::Vec2& desired_q, bool is_left) {
+  const auto& geometry = is_left ? model.left : model.right;
+  const auto desired_m = ankle::inverse_position(geometry, desired_q);
+  const auto recovered = Lookup(model, desired_m, is_left);
+  Require(MatchesTarget(model, desired_q, recovered), "Ankle target is outside supported FK/IK assembly branch");
+  return desired_m;
+}
+
 ankle::Vec2 MotorPosition(const ActuatorHandle& m5,const ActuatorHandle& m6) {
   return {m5.handle->state.position*m5.direction,m6.handle->state.position*m6.direction};
 }
@@ -160,6 +181,65 @@ void CheckHandle(const ActuatorHandle& motor) {
   Require(motor.handle && (motor.direction==1 || motor.direction==-1),"Invalid ankle actuator binding/direction");
 }
 }  // namespace
+
+AnkleMarginMonitor::AnkleMarginMonitor(const std::string& path) : model_(LoadModel(path)) {}
+double AnkleMarginMonitor::Margin(const ankle::Vec2& q, bool left) const {
+  ankle::Vec2 motor{};
+  if (!ankle::try_inverse_position(left ? model_->left : model_->right, q, motor))
+    return -std::numeric_limits<double>::infinity();
+  const std::array<std::size_t,2> shape{model_->rows,model_->columns};
+  double margin=std::numeric_limits<double>::infinity();
+  for (std::size_t k=0;k<2;++k) {
+    const double lower=model_->origin[k],upper=lower+model_->step*(shape[k]-1);
+    margin=std::min(margin,std::min(motor[k]-lower,upper-motor[k]));
+  }
+  return margin;
+}
+
+AnkleTargetLimiter::AnkleTargetLimiter(const std::string& path, double joint_limit_rad, double margin_rad)
+    : model_(LoadModel(path)), joint_limit_rad_(joint_limit_rad), margin_rad_(margin_rad) {
+  Require(std::isfinite(joint_limit_rad_) && joint_limit_rad_ > 0.0 &&
+              std::isfinite(margin_rad_) && margin_rad_ >= 0.0 && margin_rad_ < joint_limit_rad_,
+          "Invalid ankle target joint limit or margin");
+  Require(Supports({}, true) && Supports({}, false), "Ankle target limiter requires neutral in both maps");
+}
+
+bool AnkleTargetLimiter::Supports(const ankle::Vec2& pitch_roll, bool is_left) const {
+  const auto& geometry = is_left ? model_->left : model_->right;
+  ankle::Vec2 motor{}, recovered{};
+  return ankle::try_inverse_position(geometry, pitch_roll, motor) &&
+         LookupError(*model_, motor, is_left, recovered) == nullptr && MatchesTarget(*model_, pitch_roll, recovered);
+}
+
+ankle::Vec2 AnkleTargetLimiter::Limit(const ankle::Vec2& pitch_roll, bool is_left) const {
+  // Keep non-finite commands visible to the existing transmission fault checks.
+  if (!Finite(pitch_roll)) return pitch_roll;
+  const double radius = std::hypot(pitch_roll[0], pitch_roll[1]);
+  if (radius == 0.0) return pitch_roll;
+
+  const ankle::Vec2 direction{pitch_roll[0] / radius, pitch_roll[1] / radius};
+  const auto at_radius = [&](double r) -> ankle::Vec2 { return {r * direction[0], r * direction[1]}; };
+  const double box_radius = joint_limit_rad_ / Maximum(direction);
+  double end = std::min(box_radius, radius + margin_rad_);
+  if (Supports(at_radius(end), is_left)) {
+    if (radius + margin_rad_ <= box_radius && Supports(pitch_roll, is_left)) return pitch_roll;
+  } else {
+    double inside = 0.0;
+    constexpr int kBoundarySearchIterations = 12;
+    for (int i = 0; i < kBoundarySearchIterations; ++i) {
+      const double mid = (inside + end) / 2.0;
+      if (Supports(at_radius(mid), is_left)) {
+        inside = mid;
+      } else {
+        end = mid;
+      }
+    }
+    end = inside;
+  }
+
+  const auto limited = at_radius(std::clamp(end - margin_rad_, 0.0, radius));
+  return Supports(limited, is_left) ? limited : ankle::Vec2{};
+}
 
 AnkleParallelTransmission::AnkleParallelTransmission(
     std::string name,std::string path,bool is_left,ActuatorHandle motor5,ActuatorHandle motor6,
@@ -170,6 +250,20 @@ AnkleParallelTransmission::AnkleParallelTransmission(
   CheckHandle(motor6_);
   Require(motor5_.handle!=motor6_.handle && joint_pitch_.handle && joint_roll_.handle &&
           joint_pitch_.handle!=joint_roll_.handle,"Invalid ankle joint/actuator binding");
+}
+
+std::array<AnkleParallelTransmission::MotorBounds, 2>
+AnkleParallelTransmission::GetMotorBounds() const {
+  const std::array<ActuatorHandle, 2> motors{motor5_, motor6_};
+  const std::array<std::size_t, 2> shape{model_->rows, model_->columns};
+  std::array<MotorBounds, 2> bounds{};
+  for (std::size_t axis = 0; axis < motors.size(); ++axis) {
+    const double direction = (is_left_ ? -1.0 : 1.0) * motors[axis].direction;
+    const double first = model_->origin[axis] * direction;
+    const double last = (model_->origin[axis] + (shape[axis] - 1) * model_->step) * direction;
+    bounds[axis] = {motors[axis].handle, std::min(first, last), std::max(first, last)};
+  }
+  return bounds;
 }
 
 void AnkleParallelTransmission::TransformActuatorToJoint() {
@@ -205,10 +299,7 @@ void AnkleParallelTransmission::TransformJointToActuator() {
   Require(Finite(desired_q) && Finite(desired_velocity) && Finite(desired_effort) && Finite(kp) && Finite(kd),
           "Non-finite ankle command");
   Require(kp[0]>=0 && kp[1]>=0 && kd[0]>=0 && kd[1]>=0,"Negative ankle MIT gain");
-  const auto desired_m=ankle::inverse_position(geometry,desired_q);
-  const auto recovered=Lookup(*model_,desired_m,is_left_);
-  Require(Maximum({recovered[0]-desired_q[0],recovered[1]-desired_q[1]})<=model_->roundtrip_tolerance,
-          "Ankle target is outside supported FK/IK assembly branch");
+  const auto desired_m=CheckedTargetMotors(*model_,desired_q,is_left_);
   // Use the same measured motor snapshot and its FK pose for the Jacobian.
   const auto measured_m=MotorPosition(motor5_,motor6_);
   const auto measured_q=Lookup(*model_,measured_m,is_left_);

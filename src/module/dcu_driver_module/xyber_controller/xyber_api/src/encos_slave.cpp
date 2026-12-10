@@ -100,6 +100,24 @@ void EncosSlave::PushRecvData(const uint8_t* buf, uint16_t len) {
   }
 }
 
+void EncosSlave::OnDataSyncHook() {
+  // The EtherCAT thread owns the RX image and calls this only after a valid cycle.
+  for (const auto& frame : recv_buf_.motor) {
+    if (frame.dlc == 0) continue;
+    const auto ack = frame.data[0] >> 5;
+    if ((ack == 1 && frame.dlc >= 6) || ((ack == 2 || ack == 3) && frame.dlc == 8)) {
+      last_motor_feedback_.store(std::chrono::steady_clock::now().time_since_epoch().count(),
+                                 std::memory_order_relaxed);
+      return;
+    }
+  }
+}
+
+bool EncosSlave::HasMotorFeedbackSince(std::chrono::steady_clock::time_point since) const {
+  const auto last = last_motor_feedback_.load(std::memory_order_relaxed);
+  return last != 0 && last >= since.time_since_epoch().count();
+}
+
 void EncosSlave::OnStateChangeHook(NodeState next) {
   LOG_DEBUG("EncosSlave %s %d, state change: %s -> %s", name_.c_str(), id_,
             NodeStateStr(node_state_).c_str(), NodeStateStr(next).c_str());

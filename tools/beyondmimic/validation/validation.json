@@ -1,0 +1,76 @@
+{
+  "format": "f1_beyondmimic_offline_validation_v1",
+  "checkpoint_sha256": "7ac83ee9a95c16762a67d4f6ccb3811f225cd99b0411c1fabdbb67d5c6690cbb",
+  "package_files": {
+    "policy.onnx": "cf83532de43a4eff8307f3ed50d913ad931ded13883b0267b2024efb752e8252",
+    "gait.bin": "2ccf247872d8353abd611b99ac27697bf53bb785013a80e5a189f0db04df0cf1",
+    "deploy.yaml": "8a40ffd4572df1411bc6d710df5d5bdf9e11a366b13089a7e8b8530bbaceb94e"
+  },
+  "onnx_parity": {
+    "probes": 64,
+    "max_abs_error": 7.152557373046875e-07,
+    "threshold": 0.0001,
+    "passed": true
+  },
+  "original_csv_identity": {
+    "frames": 2100,
+    "original_csv_q_max_abs_error": 2.9793004729938843e-08,
+    "original_csv_action_max_abs_error": 0.0
+  },
+  "cpp_frame_parity": {
+    "frames": 2100,
+    "gait_sha256": "2ccf247872d8353abd611b99ac27697bf53bb785013a80e5a189f0db04df0cf1",
+    "policy_sha256": "cf83532de43a4eff8307f3ed50d913ad931ded13883b0267b2024efb752e8252",
+    "max_abs_observation_error": 3.81469726562e-06,
+    "max_abs_raw_action_error": 3.81469726562e-06,
+    "max_abs_target_error": 1.10268592834e-06,
+    "max_abs_pelvis_gyro_error": 1.31411226789e-07,
+    "max_abs_reference_error": 2.38418579102e-07,
+    "max_abs_clock_error": 0,
+    "malformed_inputs_rejected": 3,
+    "max_abs_ankle_command_error": 6.43730163574e-05,
+    "mixed_actuation_and_zero_torque_passed": true,
+    "threshold": 0.0001,
+    "passed": true
+  },
+  "configured_transmission_checks": {
+    "probes": 9,
+    "left_direction": -1,
+    "right_direction": 1,
+    "yaw_direction": 1,
+    "joint_position_roundtrip_error": 3.3723024373e-15,
+    "velocity_roundtrip_error": 2.77555756156e-17,
+    "power_mapping_error": 1.11022302463e-16,
+    "urdf_driver_rotation_error": 1.44328993201e-15,
+    "ankle_virtual_wall_passed": true,
+    "passed": true
+  },
+  "inputs_sha256": "102d66116926de6af4aa8d830d1b4414419182041f848d417f01aed221843a6c",
+  "states_csv_sha256": "55f5a34f05f3f0b174e90553e96342114f5f3e219e7392174287f6acff109922",
+  "config_wiring_passed": true,
+  "full_AimRT_ROS2_application_build": "not_run_requires_target_Linux_environment",
+  "hardware_test": "not_run",
+  "physical_encoder_direction_and_IMU_mount_validation": "pending_hardware",
+  "passed": true,
+  "sources": {
+    "src/module/control_module/cfg/rl_x1.yaml": "5248d15fa34f23960f8906a59b7da41819a654ca117b0eb74a4a10da32eefb63",
+    "src/module/control_module/cfg/rl_x1_sim.yaml": "374db04e3bdec5138bdecdead9f7d300bd0529375ba1612ee208b3ec9a9c1ca1",
+    "src/module/control_module/include/control_module/beyond_mimic_controller.h": "ea23f089eab5cfc0d29593178c3349c934cbdf24bb82f3c60458b5b2695f8164",
+    "src/module/control_module/include/control_module/beyond_mimic_cyclic.h": "a917704424b7b3d7c051483dd2e266f8f7035f701a34aa164d95a55011b932e4",
+    "src/module/control_module/include/control_module/beyond_mimic_math.h": "f54cea417a069680e0de666ea88424050afadc7b9b14b87fc6f99103486a90fd",
+    "src/module/control_module/include/control_module/beyond_mimic_policy.h": "e42841a37f5e999fbedaa6df42fd5a7e909c2c0b0546b7e88a51a90b773419b8",
+    "src/module/control_module/include/control_module/beyond_mimic_sha256.h": "6c1b9ea575d806a7aeabb1c57703d798134c6d49949407369c7d6bb1e8130992",
+    "src/module/control_module/src/beyond_mimic_controller.cc": "00d6b567f00a148f0fd3c3a6279df382eee26cee72ed186e5f921650adcd89ff",
+    "src/module/control_module/src/control_module.cc": "10b45c6061f633665904734e0cf3e11cc64c723d06ae51e22259f84f3fd64e32",
+    "src/module/dcu_driver_module/cfg/dcu_x1.yaml": "1fa8d4a217576dab6816e0e0832dbfe58873ccf206a441bd72fd7433eb4026bd",
+    "src/module/dcu_driver_module/src/lumbar_kinematics.cc": "3eec9d81c32916b5f7db2851228524782031138b8b003b2df9c7f30d41d485ed",
+    "src/module/dcu_driver_module/src/lumbar_transmission.cc": "cf5f1b30080a7c86ed60537a1e7d36b5b13f09f778e62407c10e5bcab26ca1b9",
+    "src/module/joy_stick_module/cfg/joy_x1.yaml": "3e8c21c87001aa0d50ed2a38e79a09c70153eb1ca9d8aa7afc2aedc9e932283b",
+    "tools/beyondmimic/capture_replay_inputs.py": "786ba7422de3d09f35c4f0542f61ede32c9c990d26793550f0ef9b3d513b30b5",
+    "tools/beyondmimic/export_package.py": "6d960ecc3128c8c3210427e3cd23cf742585af6fee631791613cf877e2382925",
+    "tools/beyondmimic/make_fixture.py": "4cabdcdf0482aa06c73ca5407bd70d35d1ae494fa7c3a62725a6787f869e0078",
+    "tools/beyondmimic/offline_check.cc": "b9d4f7c27c0045cb4d24a644d83349860487e2c72287b3a5d9cde9df056f754c",
+    "tools/beyondmimic/run_checks.py": "1cfe261d412a869d443724a9cf6e4bb0edd16fbe9ce28f5a05d0f81ceecfdc1f",
+    "tools/beyondmimic/transmission_check.cc": "693d464499c62cfec53a84d2f43a2adf111a882bafc85e49590a829a25e41bab"
+  }
+}

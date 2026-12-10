@@ -407,7 +407,8 @@ void EthercatManager::WorkLoop() {
     current_wkc_ = ec_receive_processdata(EC_TIMEOUTRET);
     for (const auto& [id, node] : nodes_map_) {
       node->PushRecvData(ec_slave[id].inputs, ec_slave[id].Ibytes);
-      node->OnDataSyncHook();
+      // SOEM can retain the input image when a slave misses the exchange.
+      if (current_wkc_ > 0 && current_wkc_ >= expected_wkc_) node->OnDataSyncHook();
     }
 
     // update slave cmd data here

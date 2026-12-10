@@ -4,7 +4,9 @@
 #pragma once
 
 // cpp
+#include <array>
 #include <atomic>
+#include <chrono>
 #include <future>
 #include <mutex>
 #include <thread>
@@ -12,6 +14,7 @@
 
 // projects
 #include "aimrt_module_cpp_interface/module_base.h"
+#include "dcu_driver_module/ankle_motor_guard.h"
 #include "dcu_driver_module/ankle_transmission.h"
 #include "dcu_driver_module/wrist_transmission.h"
 #include "dcu_driver_module/lumbar_transmission.h"
@@ -30,6 +33,11 @@ class DcuDriverModule : public aimrt::ModuleBase {
   bool Start() override;
   void Shutdown() override;
 
+  enum class LoggingStopReason { kNone, kTransmissionFault, kFeedbackTimeout, kDriverShutdown };
+  static LoggingStopReason GetLoggingStopReason();
+  static LoggingStopReason TakeLoggingStopEvent();
+  static bool IsImuHealthy();
+
  private:
   [[nodiscard]] aimrt::ModuleInfo Info() const override {
     return aimrt::ModuleInfo{.name = "DcuDriverModule"};
@@ -40,6 +48,10 @@ class DcuDriverModule : public aimrt::ModuleBase {
   bool InitTransmission(YAML::Node& cfg_node);
 
   void PublishLoop();
+  void ApplyAnkleMotorGuard();
+  void UpdateLoggingFeedbackHealth();
+  void UpdateImuHealth(const xyber::DcuImu& imu);
+  static void SetLoggingStopReason(LoggingStopReason reason);
   auto GetLogger() { return core_.GetLogger(); }
 
   void JointCmdCallback(const std::shared_ptr<const my_ros2_proto::msg::JointCommand>& msg);
@@ -59,12 +71,33 @@ class DcuDriverModule : public aimrt::ModuleBase {
   std::atomic_bool is_running_ = false;
   std::atomic_bool transmission_fault_ = false;
   std::string imu_dcu_name_;
+  bool apply_imu_offset_on_start_ = false;
+  std::chrono::milliseconds diag_feedback_timeout_{0};
+  std::chrono::milliseconds imu_freeze_timeout_{100};
+  bool imu_has_sample_ = false;
+  bool imu_tilt_checked_ = false;
+  std::array<float, 10> last_imu_raw_{};
+  std::chrono::steady_clock::time_point last_imu_change_time_{};
+  std::vector<std::string> diag_feedback_slaves_;
   std::mutex rw_mtx_;
   std::thread publish_thread_;
   std::vector<std::string> joint_name_list_;
   std::vector<std::string> actuator_name_list_;
   std::unordered_map<std::string, DataSpace> joint_data_space_;
   std::unordered_map<std::string, DataSpace> actuator_data_space_;
+
+  struct GuardedAnkleMotor {
+    AnkleParallelTransmission::MotorBounds bounds;
+    double applied_effort = 0.0;
+
+    bool InTorqueMode() const {
+      return bounds.data->cmd.kp == 0.0 && bounds.data->cmd.kd == 0.0;
+    }
+  };
+  bool ankle_motor_guard_enabled_ = false;
+  bool ankle_guard_command_active_ = false;
+  AnkleMotorGuard ankle_motor_guard_;
+  std::unordered_map<std::string, GuardedAnkleMotor> guarded_ankle_motors_;
 
   aimrt::CoreRef core_;
   aimrt::channel::PublisherRef pub_imu_;

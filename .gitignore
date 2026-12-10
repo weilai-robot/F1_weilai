@@ -4,7 +4,11 @@
 _deps/
 build/
 cmake-build*/
+.work/
 onnxruntime/
+!src/module/control_module/third_party/include/onnxruntime/
+!src/module/control_module/third_party/include/onnxruntime/*.h
+!src/module/control_module/third_party/include/onnxruntime/LICENSE
 
 # 仅本地保留: F1.5 预验证 IMU-only 配置
 src/module/dcu_driver_module/cfg/dcu_x1_imu_only.yaml

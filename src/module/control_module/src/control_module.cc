@@ -1,5 +1,6 @@
 #include "control_module/control_module.h"
 
+#include <algorithm>
 #include <pthread.h>
 
 #include "aimrt_module_ros2_interface/channel/ros2_channel.h"
@@ -36,15 +37,11 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
         trigger_topics_.insert(trigger_topic);
         subs_.push_back(core_.GetChannelHandle().GetSubscriber(trigger_topic));
         bool ret = aimrt::channel::Subscribe<std_msgs::msg::Float32>(subs_.back(),
-          [this, trigger_topic](const std::shared_ptr<const std_msgs::msg::Float32>& msg) {
-            if (Throttler(high_resolution_clock::now(), last_trigger_time_, milliseconds(1000)) && state_machine_.OnEvent(trigger_topic)) {
-              auto now_state = state_machine_.GetCurrentState();
-              auto controller_names = state_machine_.GetCurrentControllerNames();
-              for (auto name : controller_names) {
-                // printf("RestartController: %s\n", name.c_str());
-                controller_map_[name]->RestartController();
-              }
-              AIMRT_INFO("Trigger event: [{}] -> {}", trigger_topic, now_state);
+          [this, trigger_topic](const std::shared_ptr<const std_msgs::msg::Float32>& /*msg*/) {
+            std::lock_guard<std::mutex> lock(pending_mutex_);
+            if (Throttler(high_resolution_clock::now(), last_trigger_time_, milliseconds(1000))) {
+              pending_events_.push_back(trigger_topic);
+              pending_switch_.store(true);
             }
           });
         AIMRT_CHECK_ERROR_THROW(ret, "Subscribe failed.");
@@ -61,10 +58,14 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
 
         if (controller_name.substr(0, 3) == "rl_") {
           controller_map_[controller_name] = std::make_shared<RLController>(use_sim_handles_);
+        } else if (controller_name.substr(0, 3) == "bm_") {
+          if (freq_ != 1000) throw std::runtime_error("BeyondMimic requires1000Hz host /50Hz policy");
+          controller_map_[controller_name] = std::make_shared<BeyondMimicController>(use_sim_handles_);
         } else if (controller_name.substr(0, 3) == "pd_") {
           controller_map_[controller_name] = std::make_shared<PDController>(use_sim_handles_);
         } else {
           AIMRT_ERROR("Unknown controller type: {}", controller_name);
+          return false;
         }
         controller_map_[controller_name]->Init(iter->second);
       }
@@ -97,26 +98,39 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
       subs_.push_back(core_.GetChannelHandle().GetSubscriber(cfg_node["sub_imu_data_name"].as<std::string>()));
       ret &= aimrt::channel::Subscribe<sensor_msgs::msg::Imu>(subs_.back(), 
         [this](const std::shared_ptr<const sensor_msgs::msg::Imu>& msg) {
-          auto controller_names = state_machine_.GetCurrentControllerNames();
-          for (const auto& name : controller_names) {
-            controller_map_[name]->SetImuData(*msg);
+          // 广播到所有控制器（与 /joint_states 一致），保证切换到 PartyMimic/RL 的首帧即拥有最新 IMU 数据
+          for (const auto& controller : controller_map_) {
+            controller.second->SetImuData(*msg);
           }
         });
 
       subs_.push_back(core_.GetChannelHandle().GetSubscriber(cfg_node["sub_joint_state_name"].as<std::string>()));
       ret &= aimrt::channel::Subscribe<sensor_msgs::msg::JointState>(subs_.back(), 
         [this](const std::shared_ptr<const sensor_msgs::msg::JointState>& msg) {
-          // 仅初始化一次 joint_state_index_map_
-          if (joint_state_index_map_.begin()->second == -1) {
+          // Rebuild for every message: publishers may reorder joints after reconnect.
+          if (msg->name.size() != msg->position.size() || msg->name.size() != msg->velocity.size()) {
+            AIMRT_ERROR("Invalid joint feedback lengths");
+            return;
+          }
+          {
+            joint_state_index_map_.clear();
             for (size_t i = 0; i < msg->name.size(); i++) {
-              joint_state_index_map_[msg->name[i]] = i;
+              if (!joint_state_index_map_.emplace(msg->name[i], i).second) {
+                AIMRT_ERROR("Duplicate joint name in feedback");
+                return;
+              }
             }
           }
 
           // 新设置的 offset
           sensor_msgs::msg::JointState temp_msg = *msg;
           for (const auto& joint : joint_offset_map_) {
-            temp_msg.position[joint_state_index_map_.at(joint.first)] -= joint.second;
+            auto it = joint_state_index_map_.find(joint.first);
+            if (it == joint_state_index_map_.end()) {
+              AIMRT_ERROR("Missing joint feedback: {}", joint.first);
+              return;
+            }
+            temp_msg.position[it->second] -= joint.second;
           }
 
           for (const auto& controller : controller_map_) {
@@ -176,13 +190,47 @@ bool ControlModule::MainLoop() {
       next_iteration_time += period;
       std::this_thread::sleep_until(next_iteration_time);
 
+      // 控制线程内应用切换请求：同周期完成状态切换 + 控制器复位 + 交接起点注入，避免线程竞争与首帧跳变
+      if (pending_switch_.exchange(false)) {
+        my_ros2_proto::msg::JointCommand prev_cmd = cmd_msg;
+        for (size_t i = 0; i < prev_cmd.name.size(); ++i) {
+          auto off_it = joint_offset_map_.find(prev_cmd.name[i]);
+          if (off_it != joint_offset_map_.end()) {
+            prev_cmd.position[i] -= off_it->second;
+          }
+        }
+        std::vector<std::string> events;
+        {
+          std::lock_guard<std::mutex> lock(pending_mutex_);
+          events.swap(pending_events_);
+        }
+        for (const auto& ev : events) {
+          if (state_machine_.OnEvent(ev)) {
+            const auto now_state = state_machine_.GetCurrentState();
+            const auto names = state_machine_.GetCurrentControllerNames();
+            for (const auto& name : names) {
+              controller_map_[name]->RestartController();
+            }
+            for (const auto& name : names) {
+              controller_map_[name]->SetTransitionStartCommand(prev_cmd, freq_);
+            }
+            for (auto& [cname, ctrl] : controller_map_) {
+              const bool active =
+                  std::find(names.begin(), names.end(), cname) != names.end();
+              ctrl->SetLoggingActive(active);
+            }
+            AIMRT_INFO("Trigger event: [{}] -> {}", ev, now_state);
+          }
+        }
+      }
+
       auto controller_names = state_machine_.GetCurrentControllerNames();
       for (const auto& name : controller_names) {
         controller_map_[name]->Update();
         my_ros2_proto::msg::JointCommand tmp_cmd = controller_map_[name]->GetJointCmdData();
         // 将 tmp_cmd 中的数据复制到 cmd_msg 中
         for (size_t ii = 0; ii < tmp_cmd.name.size(); ii++) {
-          int index = joint_cmd_index_map_[tmp_cmd.name[ii].c_str()];
+          int index = joint_cmd_index_map_.at(tmp_cmd.name[ii]);
           cmd_msg.name[index] = tmp_cmd.name[ii];
           cmd_msg.position[index] = tmp_cmd.position[ii] + joint_offset_map_[tmp_cmd.name[ii]];
           cmd_msg.velocity[index] = tmp_cmd.velocity[ii];
@@ -196,7 +244,13 @@ bool ControlModule::MainLoop() {
     AIMRT_INFO("Exit MainLoop.");
   } catch (const std::exception& e) {
     AIMRT_ERROR("Exit MainLoop with exception, {}", e.what());
+    for (auto& entry : controller_map_) {
+      entry.second->StopLoggingWorker();
+    }
     return false;
+  }
+  for (auto& entry : controller_map_) {
+    entry.second->StopLoggingWorker();
   }
   return true;
 }

@@ -11,7 +11,11 @@ set(CUR_TARGET_ALIAS_NAME ${CUR_SUPERIOR_NAMESPACE}::${CUR_DIR})
 
 # Set file collection
 file(GLOB_RECURSE head_files ${CMAKE_CURRENT_SOURCE_DIR}/include/*.h)
-file(GLOB_RECURSE src ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cc)
+file(GLOB_RECURSE src CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cc)
+# Includes beyond_mimic_controller.cc; the normalized ONNX kernel is also used
+# by tools/beyondmimic/offline_check.cc, which builds without AimRT or ROS.
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/beyond_mimic_controller.cc
+  PROPERTIES COMPILE_OPTIONS "-fno-fast-math;-ffp-contract=off")
 file(GLOB_RECURSE test_files ${CMAKE_CURRENT_SOURCE_DIR}/test/*_test.cc)
 list(REMOVE_ITEM src ${test_files})
 
@@ -43,7 +47,8 @@ find_package(Threads REQUIRED)
 target_link_libraries(
   ${CUR_TARGET_NAME}
   PRIVATE yaml-cpp::yaml-cpp
-  PUBLIC aimrt::interface::aimrt_module_cpp_interface
+  PUBLIC ${CUR_SUPERIOR_NAMESPACE}::dcu_driver_module
+         aimrt::interface::aimrt_module_cpp_interface
          aimrt::interface::aimrt_module_ros2_interface
          xyber_controller
          my_ros2_proto_aimrt_rpc_gencode

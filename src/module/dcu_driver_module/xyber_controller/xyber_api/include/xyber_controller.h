@@ -8,6 +8,7 @@
 
 // cpp
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <string>
 
@@ -129,6 +130,9 @@ class XyberController {
    * @return {DcuImu} imu data
    */
   DcuImu GetDcuImuData(const std::string& name);
+
+  bool HasEncosFeedbackSince(const std::string& slave_name,
+                             std::chrono::steady_clock::time_point since) const;
 
   /**
    * @brief: Enable imu and apply offset

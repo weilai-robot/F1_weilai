@@ -2,6 +2,18 @@ publish_frequecy: 1000.0      # 数据发布频率
 imu_dcu_name: body            # IMU数据来源，body DCU（hip DCU 已被 encos 从站替代不存在，IMU 走 body，链路已在 imu-only 分支预验证）
 enable_actuator: true         # 使能所有执行器
 actuator_debug: true         # 发布所有执行器的调试数据
+diag_feedback_timeout_ms: 100  # 无有效 Encos 电机反馈时结束本次 CSV/BIN 会话
+apply_imu_offset_on_start: false  # 禁止上电挂架期间误发 imu_cmd=1 把歪斜姿态标零（对齐 X1 原版行为）
+imu_freeze_timeout_ms: 100     # 实机 IMU（200 Hz）连续无更新超过该时长判定冻结，拒绝/退出行走
+
+# Motor-side virtual wall during pure-torque ankle control (硬件无限位块，防止冲进死点翻折).
+ankle_motor_boundary_guard:
+  enabled: true
+  margin_rad: 0.15             # Distance to the motor FK table endpoint, in rad.
+  stiffness_nm_per_rad: 40.0   # Inward motor-space spring stiffness (Nm/rad, immune to Jacobian collapse).
+  max_spring_effort_nm: 6.0    # Cap on inward spring pullback, per motor (Nm).
+  damping_nm_per_rad_s: 1.5    # Damping applied only to outward velocity.
+  max_brake_effort_nm: 3.0     # Cap on added damping, per motor.
 
 joint_list:                   # 关节列表
   - left_hip_pitch_joint

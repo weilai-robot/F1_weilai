@@ -97,9 +97,15 @@ DcuImu Dcu::GetImuData() {
 }
 
 void Dcu::ApplyImuOffset() {
-  send_buf_.imu_cmd = 1;
+  {
+    std::lock_guard<std::mutex> lock(send_mtx_);
+    send_buf_.imu_cmd = 1;
+  }
   std::this_thread::sleep_for(30ms);
-  send_buf_.imu_cmd = 0;
+  {
+    std::lock_guard<std::mutex> lock(send_mtx_);
+    send_buf_.imu_cmd = 0;
+  }
 }
 
 void Dcu::OnStateChangeHook(NodeState next) {

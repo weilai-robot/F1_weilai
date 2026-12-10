@@ -1,0 +1,343 @@
+format: f1_beyondmimic_deploy_v1
+joint_names:
+- left_hip_pitch_joint
+- lumbar_yaw_joint
+- right_hip_pitch_joint
+- left_hip_roll_joint
+- lumbar_roll_joint
+- right_hip_roll_joint
+- left_hip_yaw_joint
+- lumbar_pitch_joint
+- right_hip_yaw_joint
+- left_knee_pitch_joint
+- left_shoulder_pitch_joint
+- right_shoulder_pitch_joint
+- right_knee_pitch_joint
+- left_ankle_pitch_joint
+- left_shoulder_roll_joint
+- right_shoulder_roll_joint
+- right_ankle_pitch_joint
+- left_ankle_roll_joint
+- left_shoulder_yaw_joint
+- right_shoulder_yaw_joint
+- right_ankle_roll_joint
+- left_elbow_pitch_joint
+- right_elbow_pitch_joint
+- left_elbow_yaw_joint
+- right_elbow_yaw_joint
+- left_wrist_pitch_joint
+- right_wrist_pitch_joint
+- left_wrist_roll_joint
+- right_wrist_roll_joint
+body_names:
+- base_link
+- left_hip_pitch
+- lumbar_yaw_link
+- right_hip_pitch
+- left_hip_roll
+- lumbar_roll_link
+- right_hip_roll
+- left_hip_yaw
+- lumbar_pitch_link
+- right_hip_yaw
+- left_knee_pitch
+- left_shoulder_pitch_link
+- neck_motor_base_link
+- right_shoulder_pitch_link
+- waist_motor_a_link
+- waist_motor_b_link
+- right_knee_pitch
+- left_ankle_pitch
+- left_shoulder_roll_link
+- neck_motor_bracket_link
+- right_shoulder_roll_link
+- waist_motor_a_ball_link
+- waist_motor_b_ball_link
+- right_ankle_pitch
+- left_ankle_roll
+- left_shoulder_yaw_link
+- head_face_bracket_link
+- right_shoulder_yaw_link
+- waist_motor_a_loop_link
+- waist_motor_b_loop_link
+- right_ankle_roll
+- left_elbow_pitch_link
+- camera_link
+- radar_link
+- right_elbow_pitch_link
+- left_elbow_yaw_link
+- right_elbow_yaw_link
+- arm_l_wrist_a_ball_link
+- arm_l_wrist_b_ball_link
+- left_wrist_pitch_link
+- arm_r_wrist_a_ball_link
+- arm_r_wrist_b_ball_link
+- right_wrist_pitch_link
+- arm_l_wrist_motor_a_link
+- arm_l_wrist_motor_b_link
+- left_wrist_roll_link
+- arm_r_wrist_motor_a_link
+- arm_r_wrist_motor_b_link
+- right_wrist_roll_link
+- arm_l_wrist_a_loop_link
+- arm_l_wrist_b_loop_link
+- arm_r_wrist_a_loop_link
+- arm_r_wrist_b_loop_link
+anchor_body_name: lumbar_pitch_link
+anchor_body_index: 8
+actor_observation_contract:
+  version: f1_beyondmimic_actor_proprio_v2
+  terms:
+  - command
+  - motion_anchor_ori_b
+  - base_ang_vel
+  - joint_pos
+  - joint_vel
+  - actions
+  term_dimensions:
+  - 58
+  - 6
+  - 3
+  - 29
+  - 29
+  - 29
+  frame_dimension: 154
+  history_length: 4
+  history_layout: term_major_oldest_to_newest
+  dimension: 616
+  requires_position_estimate: false
+  requires_linear_velocity_estimate: false
+policy_dt: 0.02
+command_limits:
+- - 0.0
+  - 0.8446440100669861
+- - 0.0
+  - 0.0
+- - 0.0
+  - 0.0
+phase_acceleration: 2.0
+nominal_reference_speed_mps: 0.8446440100669861
+support_frames:
+- 31
+- 62
+frames: 63
+fps: 50.0
+initial_support_index: 0
+policy_file: policy.onnx
+gait_file: gait.bin
+checkpoint_iteration: 3000
+checkpoint_sha256: 7ac83ee9a95c16762a67d4f6ccb3811f225cd99b0411c1fabdbb67d5c6690cbb
+reference_sha256: 8c762e5e7c47e548cbb3a8eb0ebc942a1e4d38a12b126ea33cdf4f35c57faf77
+urdf_sha256: 2bba5923828ceaa651059be2ea833b910ea2ab19bbd8ca5dcff5dbb207a18cd2
+software_lpf: false
+waist_chain:
+- name: lumbar_yaw_joint
+  origin_rpy:
+  - 0.0
+  - 0.0
+  - -4.54911392613975e-05
+  axis:
+  - 0.0
+  - 0.0
+  - 1.0
+- name: lumbar_roll_joint
+  origin_rpy:
+  - 1.57079632679491
+  - 0.0
+  - -1.5707963267949
+  axis:
+  - 0.0
+  - 0.0
+  - 1.0
+- name: lumbar_pitch_joint
+  origin_rpy:
+  - 0.0
+  - 1.5707963267949
+  - 0.0
+  axis:
+  - 0.0
+  - 0.0
+  - -1.0
+normalization: embedded_in_onnx
+onnx_inter_op_threads: 1
+onnx_intra_op_threads: 1
+default_joint_pos:
+- -0.3921580910682678
+- 0.0
+- -0.3921580910682678
+- 0.0
+- 0.0
+- 0.0
+- 0.0
+- 0.0
+- 0.0
+- 0.6690000295639038
+- 0.20000000298023224
+- 0.20000000298023224
+- 0.6690000295639038
+- -0.2768419086933136
+- -0.20000000298023224
+- -0.20000000298023224
+- -0.2768419086933136
+- 0.0
+- 0.0
+- 0.0
+- 0.0
+- 0.6000000238418579
+- 0.6000000238418579
+- 0.0
+- 0.0
+- 0.0
+- 0.0
+- 0.0
+- 0.0
+action_scale:
+- 0.4642857015132904
+- 0.07500000298023224
+- 0.4642857015132904
+- 0.4642857015132904
+- 0.07500000298023224
+- 0.4642857015132904
+- 0.3611111044883728
+- 0.09000000357627869
+- 0.3611111044883728
+- 0.3611111044883728
+- 0.0625
+- 0.0625
+- 0.3611111044883728
+- 0.5
+- 0.0625
+- 0.0625
+- 0.5
+- 0.5
+- 0.0625
+- 0.0625
+- 0.5
+- 0.0625
+- 0.0625
+- 0.0625
+- 0.0625
+- 0.03125
+- 0.03125
+- 0.03125
+- 0.03125
+kp:
+- 70.0
+- 500.0
+- 70.0
+- 70.0
+- 500.0
+- 70.0
+- 90.0
+- 500.0
+- 90.0
+- 90.0
+- 80.0
+- 80.0
+- 90.0
+- 60.0
+- 80.0
+- 80.0
+- 60.0
+- 45.0
+- 80.0
+- 80.0
+- 45.0
+- 80.0
+- 80.0
+- 80.0
+- 80.0
+- 80.0
+- 80.0
+- 80.0
+- 80.0
+pd_kd:
+- 9.5
+- 5.0
+- 9.5
+- 9.0
+- 5.0
+- 9.0
+- 4.199999809265137
+- 5.0
+- 4.199999809265137
+- 7.0
+- 1.5
+- 1.5
+- 7.0
+- 4.300000190734863
+- 1.5
+- 1.5
+- 4.300000190734863
+- 2.299999952316284
+- 1.5
+- 1.5
+- 2.299999952316284
+- 1.5
+- 1.5
+- 1.5
+- 1.5
+- 1.5
+- 1.5
+- 1.5
+- 1.5
+joint_lower:
+- -1.5707999467849731
+- -0.9999999403953552
+- -1.5707999467849731
+- -0.34906598925590515
+- -0.2499999850988388
+- -1.5707999467849731
+- -1.5707999467849731
+- -0.15000000596046448
+- -1.5707999467849731
+- 0.0
+- -2.499999761581421
+- -2.499999761581421
+- 0.0
+- -0.5235990285873413
+- -1.9999998807907104
+- -1.9999998807907104
+- -0.5235990285873413
+- -0.5235990285873413
+- -1.7999998331069946
+- -1.7999998331069946
+- -0.5235990285873413
+- 0.0
+- 0.0
+- -1.7999998331069946
+- -1.7999998331069946
+- -0.3999999761581421
+- -0.3999999761581421
+- -0.3999999761581421
+- -0.3999999761581421
+joint_upper:
+- 1.5707999467849731
+- 0.9999999403953552
+- 1.5707999467849731
+- 1.5707999467849731
+- 0.2499999850988388
+- 0.34906598925590515
+- 1.5707999467849731
+- 0.44999995827674866
+- 1.5707999467849731
+- 1.5707999467849731
+- 1.4999998807907104
+- 1.4999998807907104
+- 1.5707999467849731
+- 0.5235990285873413
+- 0.0
+- 0.0
+- 0.5235990285873413
+- 0.5235990285873413
+- 1.7999998331069946
+- 1.7999998331069946
+- 0.5235990285873413
+- 1.9999998807907104
+- 1.9999998807907104
+- 1.7999998331069946
+- 1.7999998331069946
+- 0.3999999761581421
+- 0.3999999761581421
+- 0.3999999761581421
+- 0.3999999761581421

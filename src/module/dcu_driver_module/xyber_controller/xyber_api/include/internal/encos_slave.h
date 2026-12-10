@@ -7,6 +7,8 @@
 
 // cpp
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -68,6 +70,7 @@ class EncosSlave : public SlaveBase {
    */
   bool RegisterActuator(Actuator* actr, const ActuatorAttachInfo& info) override;
   Actuator* GetActautor(const std::string& name) override;
+  bool HasMotorFeedbackSince(std::chrono::steady_clock::time_point since) const;
 
  public:  // Actuator Stuff
   bool EnableAllActuator() override;
@@ -97,6 +100,7 @@ class EncosSlave : public SlaveBase {
 
  private:
   virtual bool Init() override;
+  void OnDataSyncHook() override;
   virtual void OnStateChangeHook(ethercat_manager::NodeState state) override;
   virtual uint8_t* GetSendBuf() override { return (uint8_t*)&send_buf_; }
   virtual uint8_t* GetRecvBuf() override { return (uint8_t*)&recv_buf_; }
@@ -121,6 +125,7 @@ class EncosSlave : public SlaveBase {
   std::unordered_map<uint32_t, uint8_t> rx_id_map_;
   EncosSlavePacket send_buf_;
   EncosSlavePacket recv_buf_;
+  std::atomic<std::chrono::steady_clock::duration::rep> last_motor_feedback_{0};
 };
 
 }  // namespace xyber

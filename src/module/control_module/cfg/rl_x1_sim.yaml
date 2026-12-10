@@ -11,12 +11,12 @@ robot_states:
   # 空闲模式 
   idle:
     trigger_topic: /idle_mode
-    pre_states: [keep, stand_&_plan, keep_&_plan, walk_leg_&_plan, zero, stand, walk_leg, walk_leg_arm]
+    pre_states: [keep, stand_&_plan, keep_&_plan, walk_leg_&_plan, zero, stand, walk_leg, walk_leg_arm, bm_walk]
     controllers: [pd_idle]
   # keep模式
   keep:
     trigger_topic: /keep_mode
-    pre_states: [idle, stand_&_plan, keep_&_plan, wa_&_plan, zero, stand, walk_leg, walk_leg_arm]
+    pre_states: [idle, stand_&_plan, keep_&_plan, wa_&_plan, zero, stand, walk_leg, walk_leg_arm, bm_walk]
     controllers: [pd_keep]
 
   # 零模式
@@ -27,7 +27,7 @@ robot_states:
   # 站立模式
   stand:
     trigger_topic: /stand_mode
-    pre_states: [zero, stand_&_plan, keep_&_plan, walk_leg_&_plan, walk_leg, walk_leg_arm]
+    pre_states: [zero, stand_&_plan, keep_&_plan, walk_leg_&_plan, walk_leg, walk_leg_arm, bm_walk]
     controllers: [pd_zero, pd_stand]
 
   # 行走模式1
@@ -56,6 +56,12 @@ robot_states:
     controllers: [pd_zero, pd_stand, rl_walk_leg, pd_plan]
 # ↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑
 
+
+  # BeyondMimic: enter from stand, exit through stand/idle/keep triggers.
+  bm_walk:
+    trigger_topic: /bm_walk_mode
+    pre_states: [stand]
+    controllers: [bm_walk]
 
 # ↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓ joint_list ↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓
 joint_list:
@@ -308,3 +314,40 @@ controllers:
         - right_ankle_pitch_joint
         - right_ankle_roll_joint
 # ↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑
+
+  # All model parameters are read from the checkpoint-generated package.
+  bm_walk:
+    package_dir: ./cfg/control_module/policy/f1_beyondmimic
+    decimation: 20
+    command_deadzone: 0.05
+    command_timeout_s: 0.5
+    feedback_timeout_s: 0.1
+    handover_duration_s: 0.2
+    imu_conf:
+      compensate_gyro: true
+      auto_level_from_accel: true
+      auto_level_max_tilt_rad: 0.35
+      mount_rpy_deg:
+      - 0.0
+      - 0.0
+      - 0.0
+      gyro_bias:
+      - 0.0
+      - 0.0
+      - 0.0
+      max_tilt_rad: 0.85
+      frame: torso
+      sensor_coordinates: torso_zero_base_aligned
+      auto_level_max_gyro: 0.15
+    lumbar_safety_conf:
+      enabled: true
+      pitch_min: -0.16
+      pitch_max: 0.65
+      roll_min: -0.28
+      roll_max: 0.28
+      consecutive_limit: 10
+      check_at_policy_rate: false
+    ankle_map_file: ./cfg/dcu_driver_module/ankle_f1.yaml
+    diag_conf:
+      enabled: true
+      output_dir: ./log/beyondmimic

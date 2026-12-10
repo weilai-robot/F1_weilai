@@ -1,0 +1,7 @@
+# Runtime package/export validation; keep the retargeting SciPy NumPy constraint.
+numpy==1.26.4
+onnx==1.17.0
+onnxruntime==1.19.2
+PyYAML>=6
+# Export additionally requires the existing PyTorch environment.
+# Native c++ compiler required; Windows check environment may use ziglang.
