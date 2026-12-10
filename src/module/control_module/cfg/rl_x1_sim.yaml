@@ -232,14 +232,14 @@ controllers:
                                 [0.8, -1.5, -0.8, 1.5],
                                 [1.0, -1.5,  0.0, 1.5]]
 
-  # walk（100 Hz 模型块，仿真默认 stage1_v2_9000）
+  # walk（100 Hz 模型块，仿真默认 stage2_v2_11500）
   rl_walk_leg:
     joint_list: [left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_pitch_joint, left_ankle_pitch_joint, left_ankle_roll_joint,
                 right_hip_pitch_joint, right_hip_roll_joint, right_hip_yaw_joint, right_knee_pitch_joint, right_ankle_pitch_joint, right_ankle_roll_joint]
     init_state: [-0.28649936, 0.0,  0.0, 0.49, -0.20350064, 0.0,
                 -0.28649936, 0.0,  0.0, 0.49, -0.20350064, 0.0]
     # ===== 模型块（整块注释切换）：模型标签 + ONNX 路径 + 该路线 Kp/Kd =====
-    # 当前启用：stage1_v2_9000（r11 6000 + stage1_v2 3000，辨识后增益）。切换时注释本组、启用对应组。
+    # 当前启用：stage2_v2_11500（stage1_v2 9000 + stage2_v2 2500，低抬[0.02,0.04]+yaw_hold+辨识后增益）。切换时注释本组、启用对应组。
     # --- 组 1: r11_6000（辨识前增益） ---
     # model_label: r11_6000
     # policy_file: cfg/control_module/policy/rl_walk_leg_r11_6000.onnx
@@ -283,8 +283,15 @@ controllers:
     # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
     #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
     # --- 组 7: stage1_v2_9000（r11 6000 + exp_003 stage1_v2 3000，新辨识DR+2ms踝滞后+实测姿态双约束+关w60） ---
-    model_label: stage1_v2_9000
-    policy_file: cfg/control_module/policy/rl_walk_leg_stage1_v2_9000.onnx
+    # model_label: stage1_v2_9000
+    # policy_file: cfg/control_module/policy/rl_walk_leg_stage1_v2_9000.onnx
+    # stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
+    #              70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
+    # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
+    #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
+    # --- 组 8: stage2_v2_11500（stage1_v2 9000 + stage2_v2 2500，低抬[0.02,0.04]+lin_vel_x[0.1,0.4]+yaw_hold+双踝实测约束） ---
+    model_label: stage2_v2_11500
+    policy_file: cfg/control_module/policy/rl_walk_leg_stage2_v2_11500.onnx
     stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
                  70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
     damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
