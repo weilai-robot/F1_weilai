@@ -11,18 +11,18 @@ robot_states:
   # 空闲模式 
   idle:
     trigger_topic: /idle_mode
-    pre_states: [keep, stand_&_plan, keep_&_plan, walk_leg_&_plan, zero, stand, walk_leg, walk_leg_arm, bm_walk]
+    pre_states: [keep, stand_&_plan, keep_&_plan, walk_leg_&_plan, zero, stand, walk_leg, walk_leg_arm, bm_walk, bm_stand]
     controllers: [pd_idle]
   # keep模式
   keep:
     trigger_topic: /keep_mode
-    pre_states: [idle, stand_&_plan, keep_&_plan, wa_&_plan, zero, stand, walk_leg, walk_leg_arm, bm_walk]
+    pre_states: [idle, stand_&_plan, keep_&_plan, wa_&_plan, zero, stand, walk_leg, walk_leg_arm, bm_walk, bm_stand]
     controllers: [pd_keep]
 
   # 零模式
   zero:
     trigger_topic: /zero_mode
-    pre_states: [idle, keep, stand, stand_&_plan]
+    pre_states: [idle, keep, stand, stand_&_plan, bm_stand]
     controllers: [pd_zero]
   # 站立模式
   stand:
@@ -57,10 +57,15 @@ robot_states:
 # ↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑
 
 
-  # BeyondMimic: enter from stand, exit through stand/idle/keep triggers.
+  # Dedicated full-body support0 preparation, independent of legacy stand.
+  bm_stand:
+    trigger_topic: /bm_stand_mode
+    pre_states: [zero, bm_walk]
+    controllers: [pd_bm_stand]
+
   bm_walk:
     trigger_topic: /bm_walk_mode
-    pre_states: [stand]
+    pre_states: [bm_stand]
     controllers: [bm_walk]
 
 # ↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓ joint_list ↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓↓
@@ -315,6 +320,10 @@ controllers:
         - right_ankle_roll_joint
 # ↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑↑
 
+  # Preparation targets and PD gains are loaded from the same signed package.
+  pd_bm_stand:
+    package_dir: ./cfg/control_module/policy/f1_beyondmimic
+
   # All model parameters are read from the checkpoint-generated package.
   bm_walk:
     package_dir: ./cfg/control_module/policy/f1_beyondmimic
@@ -323,6 +332,7 @@ controllers:
     command_timeout_s: 0.5
     feedback_timeout_s: 0.1
     handover_duration_s: 0.2
+    entry_pose_tolerance_rad: 0.25
     imu_conf:
       compensate_gyro: true
       auto_level_from_accel: true

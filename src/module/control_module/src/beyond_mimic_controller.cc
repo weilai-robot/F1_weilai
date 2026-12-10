@@ -60,6 +60,13 @@ void BeyondMimicController::Init(const YAML::Node& node){
   policy_=std::make_unique<bm::OnnxPolicy>((dir/cfg["policy_file"].as<std::string>()).string());
   support_=cfg["initial_support_index"].as<size_t>();
   if(support_!=0)throw std::runtime_error("Owner selected initial support0");
+  gait_->reset(support_);support0_target_=gait_->reference().q;
+  if(gait_->phase()!=cfg["support0_frame"].as<float>()||
+     bm::max_joint_error(support0_target_,Table(cfg,"support0_joint_pos"))!=0)
+    throw std::runtime_error("BM entry pose differs from gait support0");
+  entry_pose_tolerance_rad_=node["entry_pose_tolerance_rad"].as<double>();
+  if(!std::isfinite(entry_pose_tolerance_rad_)||entry_pose_tolerance_rad_<=0)
+    throw std::runtime_error("Invalid BM entry pose tolerance");
   deadzone_=node["command_deadzone"].as<double>();cmd_timeout_s_=node["command_timeout_s"].as<double>();
   timeout_s_=node["feedback_timeout_s"].as<double>();handover_s_=node["handover_duration_s"].as<double>();
   if(!std::isfinite(deadzone_)||!std::isfinite(timeout_s_)||!std::isfinite(cmd_timeout_s_)||!std::isfinite(handover_s_)||
@@ -98,6 +105,23 @@ void BeyondMimicController::Init(const YAML::Node& node){
   AIMRT_INFO("[BM] normalized616->29, policy50Hz, support0, software LPF disabled; policy={}",(dir/"policy.onnx").string());
 }
 
+bool BeyondMimicController::CanEnter(std::string* reason)const{
+  const auto reject=[reason](const std::string& text){if(reason)*reason=text;return false;};
+  const auto now=Clock::now();bm::Joints q;
+  {std::shared_lock<std::shared_mutex> lock(joint_state_mutex_);
+    if(!joint_ready_||std::chrono::duration<double>(now-joint_time_).count()>timeout_s_)
+      return reject("Missing/stale named joint feedback");
+    q=snapshot_.q;}
+  {std::shared_lock<std::shared_mutex> lock(imu_mutex_);
+    if(!imu_ready_||std::chrono::duration<double>(now-imu_time_).count()>timeout_s_)
+      return reject("Missing/stale IMU feedback");}
+  const double error=bm::max_joint_error(q,support0_target_);
+  if(error>entry_pose_tolerance_rad_){
+    std::ostringstream text;text<<"support0 max joint error "<<error<<" rad exceeds "<<entry_pose_tolerance_rad_<<" rad; remain in bm_stand";
+    return reject(text.str());
+  }
+  return true;
+}
 void BeyondMimicController::RestartController(){
   tick_=0;fault_=0;lumbar_hits_=0;first_=true;has_handover_=false;handover_ticks_=0;
   diag_staged_=false;level_q_={1,0,0,0};core_->reset();gait_->reset(support_);
@@ -160,6 +184,8 @@ void BeyondMimicController::Update(){
   bm::Snapshot measured;
   {std::shared_lock<std::shared_mutex> lock(joint_state_mutex_);measured.q=snapshot_.q;measured.dq=snapshot_.dq;}
   try{
+    if(first_&&bm::max_joint_error(measured.q,support0_target_)>entry_pose_tolerance_rad_)
+      Fail(5,"Support0 pose changed after entry check");
     bm::Vec4d torso{raw_imu_.orientation.w,raw_imu_.orientation.x,raw_imu_.orientation.y,raw_imu_.orientation.z};
     bm::Vec3d gyro{raw_imu_.angular_velocity.x-gyro_bias_[0],raw_imu_.angular_velocity.y-gyro_bias_[1],raw_imu_.angular_velocity.z-gyro_bias_[2]};
     double norm=0;for(double v:torso){if(!std::isfinite(v))throw std::runtime_error("Invalid IMU quaternion");norm+=v*v;}
@@ -181,6 +207,7 @@ void BeyondMimicController::Update(){
       else tick_=0; // first inference starts a complete20ms sample/hold interval
       {std::shared_lock<std::shared_mutex> lock(joy_mutex_);
         requested_vx_=std::chrono::duration<double>(now-cmd_time_).count()>cmd_timeout_s_?0:joy_data_.linear.x;}
+      if(first_||(has_handover_&&tick_<handover_ticks_))requested_vx_=0;
       if(!std::isfinite(requested_vx_))throw std::runtime_error("Nonfinite velocity command");
       requested_vx_=std::clamp(requested_vx_,0.0,double(gait_->max_speed()));
       gait_->request(float(requested_vx_),requested_vx_>=deadzone_);

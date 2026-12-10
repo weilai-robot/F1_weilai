@@ -143,6 +143,14 @@ inline void pelvis_from_anchor(const Config& cfg,const Vec4d& anchor,const Vec3d
   pelvis_w=MatVecMul(r,gyro);for(size_t k=0;k<3;++k)pelvis_w[k]-=relative[k];
 }
 struct Snapshot {Joints q{},dq{};Vec4d torso{1,0,0,0};Vec3d pelvis_w{};};
+inline float max_joint_error(const Joints& q,const Joints& target){
+  float error=0;
+  for(size_t i=0;i<J;++i){
+    if(!std::isfinite(q[i])||!std::isfinite(target[i]))return std::numeric_limits<float>::infinity();
+    error=std::max(error,std::abs(q[i]-target[i]));
+  }
+  return error;
+}
 struct Actuation{std::array<double,J>position{},effort{},kp{},kd{};};
 inline Actuation commands(const Config& cfg,const Joints& target,const Joints& q,const Joints& dq,
                           const std::array<bool,J>& ankle,int fault=0){

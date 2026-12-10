@@ -22,6 +22,8 @@ class ControllerBase {
 
   virtual void Init(const YAML::Node &cfg_node) = 0;
   virtual void RestartController() = 0;
+  // Checked on the control thread BEFORE committing a state transition.
+  virtual bool CanEnter(std::string* /*reason*/ = nullptr) const { return true; }
   virtual void SetTransitionStartCommand(const my_ros2_proto::msg::JointCommand & /*prev_cmd*/,
                                          int32_t /*control_freq*/) {}
   virtual void SetLoggingActive(bool /*active*/) {}

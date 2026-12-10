@@ -128,6 +128,7 @@ def main():
         'command_limits':limits.tolist(),'phase_acceleration':float(rt['phase_acceleration']),
         'nominal_reference_speed_mps':nominal,
         'support_frames':supports.tolist(),'frames':frames,'fps':fps,'initial_support_index':0,
+        'support0_frame':int(supports[0]),'support0_joint_pos':q[int(supports[0])].tolist(),
         'policy_file':'policy.onnx','gait_file':'gait.bin','checkpoint_iteration':int(saved['iter']),
         'checkpoint_sha256':digest(args.checkpoint),'reference_sha256':rt['reference_sha256'],
         'urdf_sha256':rt['urdf_sha256'],'software_lpf':False,

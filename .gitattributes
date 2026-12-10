@@ -7,7 +7,10 @@ src/module/control_module/policy/f1_beyondmimic/*.bin -text
 src/module/control_module/policy/f1_beyondmimic/*.yaml text eol=lf
 src/module/control_module/policy/f1_beyondmimic/*.json text eol=lf
 src/module/control_module/include/control_module/beyond_mimic* text eol=lf
-src/module/control_module/src/beyond_mimic_controller.cc text eol=lf
+src/module/control_module/src/beyond_mimic*.cc text eol=lf
+src/module/control_module/include/control_module/controller_base.h text eol=lf
+src/module/control_module/include/control_module/state_machine.h text eol=lf
+src/module/control_module/CMakeLists.txt text eol=lf
 src/module/control_module/src/control_module.cc text eol=lf
 src/module/control_module/cfg/rl_x1*.yaml text eol=lf
 src/module/joy_stick_module/cfg/joy_x1.yaml text eol=lf

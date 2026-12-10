@@ -59,11 +59,20 @@ input includes the unscaled previous raw action. Normalization is inside ONNX.
   background worker formats CSV and performs file I/O. Files are under
   `./log/beyondmimic/`; dropped frames are recorded.
 
-`bm_walk` is available in real/simulation control YAML. Enter only from `stand`.
-Existing idle/keep/stand triggers allow exit. Button3 (previous `/walk_mode2`)
-now publishes `/bm_walk_mode`; the legacy `/walk_mode` and RL implementation
+`bm_walk` is available in real/simulation control YAML. Enter only from `bm_stand`.
+`pd_bm_stand` loads all29 support0 joint targets and gains from the same SHA-checked
+package; support0 is frame31 in the bundled gait. It uses the existing PD controller's
+2-second interpolation. Original `pd_stand` targets/gains remain unchanged.
+Before committing a transition, fresh named joint feedback must satisfy
+`max(abs(q - support0)) <= entry_pose_tolerance_rad` (configured0.25rad). Rejection
+keeps `bm_stand` active and logs the error; the first inference also rechecks it.
+Button0/A publishes `/bm_stand_mode`; button1/B publishes `/zero_mode`;
+button3/Y publishes `/bm_walk_mode`; LB/button4 enables velocity commands.
+Existing idle/keep/stand triggers allow exit. The legacy `/walk_mode` and RL implementation
 remain available. Release the velocity command to let the cyclic clock settle
-to a support frame before returning to PD stand. Idle/keep remain operator exits.
+to a support frame before returning with A to BM preparation. Idle/keep remain operator exits.
+Walking commands are forced to zero for the first inference and during command
+handover, so holding a stale stick command cannot start the gait on entry.
 
 The controller forces lateral/yaw commands to zero and bounds forward speed by
 the package. The existing joystick forward ceiling0.5 is retained as the initial
@@ -123,10 +132,12 @@ including its ROS/AimRT dependencies, before hardware loading. The legacy simula
 scene also needs29-DOF F1 feedback and the declared torso IMU frame; adding the BM
 YAML entry does not certify the existing X1 simulator scene as F1-equivalent.
 
-The proposed hardware sequence remains pending owner operation: verify on the
-suspension rig with zero command; check waist/ankle directions and IMU orientation,
-then small forward commands and release-to-stop; assess controller handover and
-guard behavior before ground walking with protection. Software parity does not
+The proposed hardware sequence remains pending owner operation: on the suspension
+rig press B for zero, then A for `bm_stand` to interpolate into support0. Check
+waist/ankle directions and IMU orientation; lower onto both feet and keep rig
+protection while settling. Press Y for stationary `bm_walk`, then LB plus a small
+forward command; release to stop. Assess controller handover and guard behavior
+before ground walking with protection. Software parity does not
 establish physical mounting/encoder calibration, gait acceptance or sim-to-real
 equivalence. Original protected16000/17000 policies are unchanged.
 

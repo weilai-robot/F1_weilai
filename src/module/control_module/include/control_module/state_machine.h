@@ -5,6 +5,10 @@
 #include <memory>
 // #include <mutex>
 #include <shared_mutex>
+#include <functional>
+#include <algorithm>
+#include <map>
+#include <mutex>
 
 namespace xyber_x1_infer::rl_control_module {
 
@@ -39,11 +43,13 @@ class StateMachine {
     controllers_ = trigger_state_map_[node.begin()->second["trigger_topic"].as<std::string>()][0].controllers_;
   }
 
-  bool OnEvent(const std::string &trigger_topic) {
+  bool OnEvent(const std::string &trigger_topic,
+               const std::function<bool(const State&)>& can_enter = {}) {
     for (const auto& to_trans_state : trigger_state_map_[trigger_topic]) {
       auto iter = std::find(to_trans_state.pre_states_.begin(), to_trans_state.pre_states_.end(), current_state_name_);
 
       if (iter != to_trans_state.pre_states_.end()) {
+        if (can_enter && !can_enter(to_trans_state)) return false;
         current_state_name_ = to_trans_state.state_name_;
         std::unique_lock<std::shared_mutex> unique_lock(controllers_mutex_);
         controllers_ = to_trans_state.controllers_;

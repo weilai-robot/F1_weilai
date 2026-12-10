@@ -9,6 +9,7 @@
 #include <vector>
 #include "aimrt_module_cpp_interface/module_base.h"
 #include "control_module/beyond_mimic_controller.h"
+#include "control_module/beyond_mimic_stand_controller.h"
 #include "control_module/pd_controller.h"
 #include "control_module/rl_controller.h"
 #include "control_module/state_machine.h"

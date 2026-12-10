@@ -15,6 +15,7 @@ file(GLOB_RECURSE src CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cc)
 # Includes beyond_mimic_controller.cc; the normalized ONNX kernel is also used
 # by tools/beyondmimic/offline_check.cc, which builds without AimRT or ROS.
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/beyond_mimic_controller.cc
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/beyond_mimic_stand_controller.cc
   PROPERTIES COMPILE_OPTIONS "-fno-fast-math;-ffp-contract=off")
 file(GLOB_RECURSE test_files ${CMAKE_CURRENT_SOURCE_DIR}/test/*_test.cc)
 list(REMOVE_ITEM src ${test_files})

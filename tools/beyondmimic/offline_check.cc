@@ -33,6 +33,15 @@ int main(int argc,char**argv){
     auto reversed=names;std::reverse(reversed.begin(),reversed.end());
     std::array<bool,J>ankle{};for(size_t i=0;i<J;++i)ankle[i]=names[i].find("_ankle_")!=std::string::npos;
     CyclicGait gait(argv[2],anchor);PolicyCore core(cfg);OnnxPolicy policy(argv[3]);
+    gait.reset(0);const auto preparation=gait.reference().q;
+    bool entry_guard=max_joint_error(preparation,preparation)==0;
+    // Exercise each joint so a partial-body preparation pose cannot pass unnoticed.
+    for(size_t i=0;i<J;++i){
+      auto inside=preparation,outside=preparation,invalid=preparation;
+      inside[i]+=.24f;outside[i]+=.26f;invalid[i]=std::numeric_limits<float>::quiet_NaN();
+      entry_guard=entry_guard&&max_joint_error(inside,preparation)<=.25f&&
+        max_joint_error(outside,preparation)>.25f&&max_joint_error(invalid,preparation)>.25f;
+    }
     const auto gait_sha=sha256_file(argv[2]),policy_sha=sha256_file(argv[3]);
     double obs_error=0,raw_error=0,target_error=0,gyro_error=0,reference_error=0,clock_error=0,actuation_error=0;
     bool fault_zero=true;
@@ -75,13 +84,14 @@ int main(int argc,char**argv){
     try{gait.reset(999);}catch(const std::exception&){++rejects;}
     q.fill(0);q[0]=std::numeric_limits<float>::quiet_NaN();
     try{core.accept(q);}catch(const std::exception&){++rejects;}
-    const bool passed=std::max({obs_error,raw_error,target_error,gyro_error,reference_error,clock_error,actuation_error})<1e-4&&rejects==3&&fault_zero;
+    const bool passed=std::max({obs_error,raw_error,target_error,gyro_error,reference_error,clock_error,actuation_error})<1e-4&&rejects==3&&fault_zero&&entry_guard;
     std::cout<<std::setprecision(12)<<"{\"frames\":"<<rows<<",\"gait_sha256\":\""<<gait_sha
       <<"\",\"policy_sha256\":\""<<policy_sha<<"\",\"max_abs_observation_error\":"<<obs_error
       <<",\"max_abs_raw_action_error\":"<<raw_error<<",\"max_abs_target_error\":"<<target_error
       <<",\"max_abs_pelvis_gyro_error\":"<<gyro_error<<",\"max_abs_reference_error\":"<<reference_error
       <<",\"max_abs_clock_error\":"<<clock_error<<",\"malformed_inputs_rejected\":"<<rejects
       <<",\"max_abs_ankle_command_error\":"<<actuation_error<<",\"mixed_actuation_and_zero_torque_passed\":"<<(fault_zero?"true":"false")
+      <<",\"support0_entry_guard_passed\":"<<(entry_guard?"true":"false")
       <<",\"threshold\":0.0001,\"passed\":"<<(passed?"true":"false")<<"}\n";
     return passed?0:1;
   }catch(const std::exception&e){std::cerr<<e.what()<<'\n';return 2;}

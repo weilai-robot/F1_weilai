@@ -56,7 +56,9 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
         std::string controller_name = iter->first.as<std::string>();
         // printf("controller: %s\n", controller_name.c_str());
 
-        if (controller_name.substr(0, 3) == "rl_") {
+        if (controller_name == "pd_bm_stand") {
+          controller_map_[controller_name] = std::make_shared<BeyondMimicStandController>(use_sim_handles_);
+        } else if (controller_name.substr(0, 3) == "rl_") {
           controller_map_[controller_name] = std::make_shared<RLController>(use_sim_handles_);
         } else if (controller_name.substr(0, 3) == "bm_") {
           if (freq_ != 1000) throw std::runtime_error("BeyondMimic requires1000Hz host /50Hz policy");
@@ -205,7 +207,16 @@ bool ControlModule::MainLoop() {
           events.swap(pending_events_);
         }
         for (const auto& ev : events) {
-          if (state_machine_.OnEvent(ev)) {
+          if (state_machine_.OnEvent(ev, [this](const State& target) {
+                for (const auto& name : target.controllers_) {
+                  std::string reason;
+                  if (!controller_map_.at(name)->CanEnter(&reason)) {
+                    AIMRT_WARN("Rejected transition to {}: {}", target.state_name_, reason);
+                    return false;
+                  }
+                }
+                return true;
+              })) {
             const auto now_state = state_machine_.GetCurrentState();
             const auto names = state_machine_.GetCurrentControllerNames();
             for (const auto& name : names) {

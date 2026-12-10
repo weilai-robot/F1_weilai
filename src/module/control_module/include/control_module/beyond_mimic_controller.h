@@ -14,6 +14,7 @@ class BeyondMimicController : public ControllerBase {
   ~BeyondMimicController()override{StopLoggingWorker();}
   void Init(const YAML::Node&)override;
   void RestartController()override;
+  bool CanEnter(std::string* reason=nullptr)const override;
   void SetCmdData(geometry_msgs::msg::Twist)override;
   void SetImuData(sensor_msgs::msg::Imu)override;
   void SetJointStateData(sensor_msgs::msg::JointState,const std::unordered_map<std::string,int>&)override;
@@ -36,6 +37,8 @@ class BeyondMimicController : public ControllerBase {
   void InitializeLevel();
   void Fail(int,const char*);
   beyond_mimic::Config config_;
+  beyond_mimic::Joints support0_target_{};
+  double entry_pose_tolerance_rad_=.25;
   std::unique_ptr<beyond_mimic::CyclicGait>gait_;
   std::unique_ptr<beyond_mimic::PolicyCore>core_;
   std::unique_ptr<beyond_mimic::OnnxPolicy>policy_;
