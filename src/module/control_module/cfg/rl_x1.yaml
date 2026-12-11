@@ -393,9 +393,9 @@ controllers:
       policy_file: cfg/control_module/policy/party_mimic/f1_dance_dr_v3_a50_s0_ucloud_deploy.onnx
       # 切换舞蹈只需修改下面这一行 motion_file（两支舞共用同一 ONNX 与增益/action_scale，无需重编译）：
       #   - 舞 A (15.0s / 750帧): dance1_subject3_255_706.npz
-      #   - 舞 B (4.98s / 249帧): dance2_subject4_6300_6450.npz
+      #   - 舞 B 双脚起止修复版 (3.64s / 182帧, 裁自原片 f=39..220 避开首尾单脚悬空): dance2_subject4_6300_6450_dbl.npz
       motion_file: cfg/control_module/policy/party_mimic/reference/dance1_subject3_255_706.npz
-      # motion_file: cfg/control_module/policy/party_mimic/reference/dance2_subject4_6300_6450.npz
+      # motion_file: cfg/control_module/policy/party_mimic/reference/dance2_subject4_6300_6450_dbl.npz
       actions_clip: 100.0
       inter_op_threads: 1       # 实时控制保持单线程，禁止 fork worker 到隔离核外
       intra_op_threads: 1

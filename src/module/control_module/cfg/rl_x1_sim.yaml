@@ -383,7 +383,7 @@ controllers:
       policy_file: cfg/control_module/policy/party_mimic/f1_dance_dr_v3_a50_s0_ucloud_deploy.onnx
       # 切换舞蹈只需修改下面这一行 motion_file：
       motion_file: cfg/control_module/policy/party_mimic/reference/dance1_subject3_255_706.npz
-      # motion_file: cfg/control_module/policy/party_mimic/reference/dance2_subject4_6300_6450.npz
+      # motion_file: cfg/control_module/policy/party_mimic/reference/dance2_subject4_6300_6450_dbl.npz
       actions_clip: 100.0
       inter_op_threads: 1
       intra_op_threads: 1

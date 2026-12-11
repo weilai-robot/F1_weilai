@@ -14,15 +14,15 @@
   },
   {
     "policy": "f1_dance_dr_v3_a50_s0_ucloud_deploy.onnx",
-    "file": "reference/dance2_subject4_6300_6450.npz",
-    "clip": "dance2_subject4_6300_6450",
+    "file": "reference/dance2_subject4_6300_6450_dbl.npz",
+    "clip": "dance2_subject4_6300_6450_dbl",
     "skill": "dance",
-    "kind": "deploy-pick-B",
-    "frames": 249,
-    "seconds": 4.98,
+    "kind": "deploy-pick-B-double-support",
+    "source_clip": "reference/dance2_subject4_6300_6450.npz",
+    "source_slice": "39:221",
+    "frames": 182,
+    "seconds": 3.64,
     "replay_success": true,
-    "fell_at": null,
-    "joint_err_rad": 0.0469,
-    "body_err_mm": 15.9
+    "fell_at": null
   }
 ]
