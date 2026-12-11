@@ -364,9 +364,9 @@ controllers:
       pitch_min: -0.16           # 实测硬限位 -0.2519，留约 0.09 rad 安全余量
       pitch_max: 0.65            # 实测硬限位 +0.8087，留约 0.16 rad 安全余量
       roll_min: -0.30            # 实测硬限位 -0.3430，留约 0.04 rad 安全余量
-      roll_max: 0.28             # 实测硬限位 +0.3173，留约 0.04 rad 安全余量
-      consecutive_limit: 10      # 实测 lumbar pitch/roll 连续 10 次达到限位 -> 全机清零下力矩
-      check_at_policy_rate: False # False=1000Hz(10ms); True=50Hz(200ms)
+      roll_max: 0.30             # 实测硬限位 +0.3173，留约 0.017 rad 安全余量（指令钳位仍保持 +0.28）
+      consecutive_limit: 40      # 实测 lumbar pitch/roll 连续 40 次(40ms@1000Hz)达到限位 -> 全机清零下力矩
+      check_at_policy_rate: False # False=1000Hz(40ms); True=50Hz(800ms)
     step_conf:
       decimation: 20            # 1000 Hz / 20 = 50 Hz（与训练 control_dt=0.02s 严格一致）
       handover_duration_s: 0.2  # 站立→舞蹈入口 200ms 指令平滑交接（含并联踝位置→力矩切换）
