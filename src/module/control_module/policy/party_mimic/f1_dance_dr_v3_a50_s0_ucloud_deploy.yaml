@@ -1,4 +1,4 @@
-model_path: f1_dance_v6b_s0_last_deploy.onnx
+model_path: f1_dance_dr_v3_a50_s0_ucloud_deploy.onnx
 joint_names_simulation: &id001
 - left_hip_pitch_joint
 - left_hip_roll_joint
@@ -96,14 +96,14 @@ action_scale:
   left_hip_roll_joint: 0.4642857142857143
   left_hip_yaw_joint: 0.3611111111111111
   left_knee_pitch_joint: 0.3611111111111111
-  left_ankle_pitch_joint: 1.0078125
-  left_ankle_roll_joint: 1.2133333333333334
+  left_ankle_pitch_joint: 0.50390625
+  left_ankle_roll_joint: 0.6066666666666667
   right_hip_pitch_joint: 0.4642857142857143
   right_hip_roll_joint: 0.4642857142857143
   right_hip_yaw_joint: 0.3611111111111111
   right_knee_pitch_joint: 0.3611111111111111
-  right_ankle_pitch_joint: 1.0078125
-  right_ankle_roll_joint: 1.2133333333333334
+  right_ankle_pitch_joint: 0.50390625
+  right_ankle_roll_joint: 0.6066666666666667
   lumbar_yaw_joint: 0.4166666666666667
   lumbar_roll_joint: 0.5357142857142857
   lumbar_pitch_joint: 0.45

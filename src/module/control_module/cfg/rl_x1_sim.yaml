@@ -335,8 +335,8 @@ controllers:
                  8.0, 8.0, 8.0,
                  4.0, 4.0, 2.0, 1.9, 1.0, 1.0, 1.0,
                  4.0, 4.0, 2.0, 1.9, 1.0, 1.0, 1.0]
-    action_scale: [0.4642857142857143, 0.4642857142857143, 0.3611111111111111, 0.3611111111111111, 1.0078125, 1.2133333333333334,
-                   0.4642857142857143, 0.4642857142857143, 0.3611111111111111, 0.3611111111111111, 1.0078125, 1.2133333333333334,
+    action_scale: [0.4642857142857143, 0.4642857142857143, 0.3611111111111111, 0.3611111111111111, 0.50390625, 0.6066666666666667,
+                   0.4642857142857143, 0.4642857142857143, 0.3611111111111111, 0.3611111111111111, 0.50390625, 0.6066666666666667,
                    0.4166666666666667, 0.5357142857142857, 0.45,
                    0.125, 0.125, 0.125, 0.16666666666666666, 0.25, 0.16666666666666666, 0.16666666666666666,
                    0.125, 0.125, 0.125, 0.16666666666666666, 0.25, 0.16666666666666666, 0.16666666666666666]
@@ -380,8 +380,10 @@ controllers:
       file_prefix: pm_diag
       max_duration_s: 30.0
     onnx_conf:
-      policy_file: cfg/control_module/policy/party_mimic/f1_dance_v6b_s0_last_deploy.onnx
+      policy_file: cfg/control_module/policy/party_mimic/f1_dance_dr_v3_a50_s0_ucloud_deploy.onnx
+      # 切换舞蹈只需修改下面这一行 motion_file：
       motion_file: cfg/control_module/policy/party_mimic/reference/dance1_subject3_255_706.npz
+      # motion_file: cfg/control_module/policy/party_mimic/reference/dance2_subject4_6300_6450.npz
       actions_clip: 100.0
       inter_op_threads: 1
       intra_op_threads: 1
