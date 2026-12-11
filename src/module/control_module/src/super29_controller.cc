@@ -9,6 +9,7 @@
 #include <eigen3/Eigen/Geometry>
 
 #include "control_module/global.h"
+#include "control_module/super29_rt_walk.h"
 
 namespace xyber_x1_infer::rl_control_module {
 namespace {
@@ -453,6 +454,7 @@ void Super29Controller::Latch(Fault fault, const char* reason) {
 void Super29Controller::QueueInference(Clock::time_point now) {
   std::array<double, 3> requested{};
   bool joy_fresh = false;
+  bool use_automatic_forward = false;
   {
     std::shared_lock lock(joy_mutex_);
     joy_fresh = command_received_ != Clock::time_point{} &&
@@ -460,6 +462,7 @@ void Super29Controller::QueueInference(Clock::time_point now) {
     if (handover_tick_ >= handover_steps_) {
       if (automatic_forward_) {
         requested[0] = *automatic_forward_;
+        use_automatic_forward = true;
       } else if (joy_fresh) {
         requested = {joy_data_.linear.x, joy_data_.linear.y, joy_data_.angular.z};
       }
@@ -469,7 +472,13 @@ void Super29Controller::QueueInference(Clock::time_point now) {
     requested.fill(0.0);
   }
   for (std::size_t i = 0; i < command_.size(); ++i) {
-    const double target = std::clamp(requested[i], command_min_[i], command_max_[i]);
+    // 摇杆控制严格保持 command_conf.min/max 限幅不变；
+    // RT 定时行走的 vx 直接按 YAML 的 rt_walk_conf.forward_speed 生效（仅受策略安全边界兜底）。
+    const double lo =
+        (use_automatic_forward && i == 0) ? Super29RtWalk::kMinForwardSpeedMps : command_min_[i];
+    const double hi =
+        (use_automatic_forward && i == 0) ? Super29RtWalk::kMaxForwardSpeedMps : command_max_[i];
+    const double target = std::clamp(requested[i], lo, hi);
     command_[i] = MoveTowards(command_[i], target, command_slew_[i] / kPolicyHz);
   }
 

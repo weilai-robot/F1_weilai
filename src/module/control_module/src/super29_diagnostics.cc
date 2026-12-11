@@ -1,6 +1,8 @@
 #include "control_module/super29_diagnostics.h"
 
 #include <chrono>
+#include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -13,6 +15,27 @@ namespace {
 
 using namespace std::chrono_literals;
 static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
+
+// 将纳秒 Unix 时间戳格式化为本地可读时间 YYYYMMDD_HHMMSS（如 20261210_103729）。
+std::string FormatSessionStamp(std::int64_t unix_ns) {
+  const std::time_t sec = static_cast<std::time_t>(unix_ns / 1000000000LL);
+  std::tm local_tm{};
+#if defined(_WIN32)
+  const bool ok = localtime_s(&local_tm, &sec) == 0;
+#else
+  const bool ok = localtime_r(&sec, &local_tm) != nullptr;
+#endif
+  if (!ok) {
+    return std::to_string(unix_ns);
+  }
+  char buf[32]{};
+  if (std::snprintf(buf, sizeof(buf), "%04d%02d%02d_%02d%02d%02d",
+                    local_tm.tm_year + 1900, local_tm.tm_mon + 1, local_tm.tm_mday,
+                    local_tm.tm_hour, local_tm.tm_min, local_tm.tm_sec) <= 0) {
+    return std::to_string(unix_ns);
+  }
+  return std::string(buf);
+}
 
 void WriteHeader(std::ostream& csv, const std::vector<std::string>& names) {
   csv << "bin_index,requested_frame,timestamp_ns,elapsed_s,inference_ms,inference_valid,joy_fresh"
@@ -100,6 +123,7 @@ void Super29Diagnostics::Run(std::stop_token stop) {
   std::ofstream csv;
   std::ofstream bin;
   std::int64_t session = 0;
+  std::string session_stamp;
   std::size_t index = 0;
   bool failed = false;
   auto last_write = Clock::now();
@@ -111,7 +135,7 @@ void Super29Diagnostics::Run(std::stop_token stop) {
     bin.close();
     if (!csv || !bin) {
       failed = true;
-      AIMRT_ERROR("super_29 diagnostics close failed for session {}", session);
+      AIMRT_ERROR("super_29 diagnostics close failed for session {}", session_stamp);
     }
   };
   const auto open = [&] {
@@ -121,9 +145,19 @@ void Super29Diagnostics::Run(std::stop_token stop) {
       AIMRT_ERROR("super_29 diagnostics cannot create {}: {}", bin_directory.string(), ec.message());
       return false;
     }
-    const auto stamp = std::to_string(session);
-    const auto csv_path = directory / ("walk_diag_super29_" + stamp + ".csv");
-    const auto bin_path = bin_directory / ("tm_obs_input_super29_" + stamp + ".bin");
+    if (index == 0) {
+      // 首次建档使用本地可读时间 YYYYMMDD_HHMMSS；若同一秒内重入已存在同名文件则自动加序号防覆盖。
+      const auto base_stamp = FormatSessionStamp(session);
+      session_stamp = base_stamp;
+      for (int suffix = 1;
+           fs::exists(directory / ("walk_diag_super29_" + session_stamp + ".csv"), ec) ||
+           fs::exists(bin_directory / ("tm_obs_input_super29_" + session_stamp + ".bin"), ec);
+           ++suffix) {
+        session_stamp = base_stamp + "_" + std::to_string(suffix);
+      }
+    }
+    const auto csv_path = directory / ("walk_diag_super29_" + session_stamp + ".csv");
+    const auto bin_path = bin_directory / ("tm_obs_input_super29_" + session_stamp + ".bin");
     const auto mode = index == 0 ? std::ios::trunc : std::ios::app;
     csv.open(csv_path, mode);
     bin.open(bin_path, mode | std::ios::binary);
@@ -156,6 +190,7 @@ void Super29Diagnostics::Run(std::stop_token stop) {
       if (frame.mode_start_ns != session) {
         close();
         session = frame.mode_start_ns;
+        session_stamp.clear();
         index = 0;
         failed = false;
       }
@@ -171,7 +206,7 @@ void Super29Diagnostics::Run(std::stop_token stop) {
       WriteRow(csv, index, frame);
       if (!csv || !bin) {
         failed = true;
-        AIMRT_ERROR("super_29 diagnostics write failed for session {} at frame {}", session, index);
+        AIMRT_ERROR("super_29 diagnostics write failed for session {} at frame {}", session_stamp, index);
         close();
         continue;
       }

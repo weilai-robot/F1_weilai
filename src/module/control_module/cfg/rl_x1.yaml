@@ -10,7 +10,7 @@ rt_walk_conf:
   wait_seconds: 5.0
   forward_seconds: 5.0
   settle_seconds: 8.0
-  forward_speed: 0.60          # 真机 RT 定时前进速度 [m/s]
+  forward_speed: 0.60          # 真机 RT 定时行走速度 [m/s]（可直接在 YAML 调速，范围 [-0.70, 1.10]，独立于摇杆限幅）
   auto_return_stand: false     # 稳态收敛后保持 super_29 零速主动平衡，按 A 手动回 stand
 sub_imu_data_name: /imu/data            # IMU数据
 sub_joint_state_name: /joint_states     # 关节数据
@@ -329,15 +329,18 @@ controllers:
         - right_ankle_roll_joint
 
   super_29:
-    # 一行切换策略版本（可选 "4.1r" 或 "4.2"，修改后重启生效，无需重新编译）
-    active_model: "4.2"
+    # 一行切换策略版本（可选 "4.2" / "4.3" / "4.4"，修改后重启生效，无需重新编译）
+    active_model: "4.3"
     models:
-      "4.1r":
-        params_file: cfg/control_module/policy/super_29/v4.1r/params.yaml
-        policy_file: cfg/control_module/policy/super_29/v4.1r/super_29.onnx
       "4.2":
         params_file: cfg/control_module/policy/super_29/v4.2/params.yaml
         policy_file: cfg/control_module/policy/super_29/v4.2/super_29.onnx
+      "4.3":
+        params_file: cfg/control_module/policy/super_29/v4.3/params.yaml
+        policy_file: cfg/control_module/policy/super_29/v4.3/super_29.onnx
+      "4.4":
+        params_file: cfg/control_module/policy/super_29/v4.4/params.yaml
+        policy_file: cfg/control_module/policy/super_29/v4.4/super_29.onnx
     handover_seconds: 0.2
     feedback_timeout_ms: 100
     imu_conf:

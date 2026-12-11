@@ -1,8 +1,8 @@
 # F1 SuperMimic 29 关节行走
 
-`super_29` 同时内置 `exp_sm_f1_4.1r` 与 `exp_sm_f1_4.2` 两套速度策略，存放在
-`src/module/control_module/policy/super_29/v4.1r/` 和 `v4.2/`。在 `rl_x1.yaml`（真机）或
-`rl_x1_sim.yaml`（仿真）中修改 `controllers.super_29.active_model`（`"4.1r"` 或 `"4.2"`，默认 `"4.2"`）
+`super_29` 同时内置 `exp_sm_f1_4.2`、`exp_sm_f1_4.3` 与 `exp_sm_f1_4.4s` 三套速度策略，存放在
+`src/module/control_module/policy/super_29/v4.2/`、`v4.3/` 和 `v4.4/`。在 `rl_x1.yaml`（真机）或
+`rl_x1_sim.yaml`（仿真）中修改 `controllers.super_29.active_model`（`"4.2"` / `"4.3"` / `"4.4"`，默认 `"4.3"`）
 即可一键切换并重启生效，无需重新编译。`params.yaml` 记录模型和原始权重的 SHA-256，
 以及训练关节顺序、默认姿态、逐关节动作缩放和 PD 参数。
 
@@ -35,10 +35,10 @@
 每次进入 `super_29` 自动记录接下来的 20 秒，50 Hz 正常推理时最多 1000 帧。
 退出后停止接收该次模式的新帧，后台写盘会处理已送入推理的帧。每次进入生成一对同名时间戳的文件：
 
-- `test_logs/data_csv/walk_diag_super29_<时间戳>.csv` 记录时间、摇杆指令、原始 IMU、
+- `test_logs/data_csv/walk_diag_super29_<YYYYMMDD_HHMMSS>.csv` 记录时间、摇杆指令、原始 IMU、
   骨盆观测、关节反馈、策略动作、限位前后目标、上一拍关节命令和腰腿电机力矩。
   真机电机数据来自启用 `actuator_debug` 的 DCU，缺失或过时的值写为 `nan`。
-- `test_logs/data_csv/t_m/tm_obs_input_super29_<时间戳>.bin` 连续存放实际送入 ONNX 的
+- `test_logs/data_csv/t_m/tm_obs_input_super29_<YYYYMMDD_HHMMSS>.bin` 连续存放实际送入 ONNX 的
   468 维 `float32` 输入。CSV 的 `bin_index` 从 0 开始，每帧在 BIN 中占 1872 字节。
 
 两类文件由后台线程写入。CSV 的 `requested_frame` 可用于识别采样缺口。

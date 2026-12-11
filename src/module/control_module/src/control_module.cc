@@ -1,6 +1,7 @@
 #include "control_module/control_module.h"
 
 #include <algorithm>
+#include <cmath>
 #include <pthread.h>
 #include <stdexcept>
 #include <utility>
@@ -203,10 +204,14 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
             rt_cfg.auto_return_stand = rt_node["auto_return_stand"].as<bool>();
           }
         }
-        if (!(rt_cfg.wait_seconds >= 0.0 && rt_cfg.forward_seconds >= 0.0 &&
-              rt_cfg.settle_seconds >= 0.0 && rt_cfg.forward_speed_mps >= 0.0 &&
-              rt_cfg.forward_speed_mps <= 0.60)) {
-          throw std::runtime_error("Invalid rt_walk_conf parameters");
+        if (!(std::isfinite(rt_cfg.wait_seconds) && rt_cfg.wait_seconds >= 0.0 &&
+              std::isfinite(rt_cfg.forward_seconds) && rt_cfg.forward_seconds >= 0.0 &&
+              std::isfinite(rt_cfg.settle_seconds) && rt_cfg.settle_seconds >= 0.0 &&
+              std::isfinite(rt_cfg.forward_speed_mps) &&
+              rt_cfg.forward_speed_mps >= Super29RtWalk::kMinForwardSpeedMps &&
+              rt_cfg.forward_speed_mps <= Super29RtWalk::kMaxForwardSpeedMps)) {
+          throw std::runtime_error(
+              "Invalid rt_walk_conf parameters (forward_speed must be within [-0.70, 1.10] m/s)");
         }
         rt_walk_.Configure(rt_cfg);
         AIMRT_INFO(

@@ -40,6 +40,10 @@ class Super29RtWalk {
  public:
   using Clock = std::chrono::steady_clock;
 
+  // RT 定时行走允许在 YAML 中直接调节的速度安全范围（对齐 f1_walk 策略训练范围，独立于摇杆限幅）。
+  static constexpr double kMinForwardSpeedMps = -0.70;
+  static constexpr double kMaxForwardSpeedMps = 1.10;
+
   // RT 定时前进流程参数（支持由 YAML 配置，默认完成后保持在 super_29 主动平衡站立）。
   struct Config {
     double wait_seconds{5.0};
