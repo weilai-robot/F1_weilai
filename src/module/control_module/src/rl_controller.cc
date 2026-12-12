@@ -279,11 +279,12 @@ void RLController::Init(const YAML::Node& cfg_node) {
   std::cerr << "[walk_diag] sample_hz=" << sample_frequency << " max_frames=" << diag_log_max_count_
             << " dir=" << diag_log_dir_ << std::endl;
 
-  // ---- ONNX 输入 .bin 初始化（沿用 X1 tm_obs_input 格式；进入行走触发，至多 10s）----
+  // ---- ONNX 输入 .bin 初始化（沿用 X1 tm_obs_input 格式；进入行走触发，时长由配置指定）----
   // 不在此提前建目录：DataFileLogger::Open 用 error_code 建父目录，
   // 目录不可写/被同名文件占用时只影响 .bin 记录，不阻断控制模块初始化。
   tm_log_dir_ = "test_logs/data_csv/t_m";
-  tm_log_max_count_ = 10 * sample_frequency;
+  tm_log_max_count_ = static_cast<int>(walk_step["tm_max_duration_s"].as<double>(10.0) *
+                                      sample_frequency);
   tm_logging_enabled_ = true;
   const size_t tm_frame_elems = observations_.size();  // 实际输入长度 num_hist*obs_dim，不写死 3102
   tm_ring_.resize(kTmRingCapacity);

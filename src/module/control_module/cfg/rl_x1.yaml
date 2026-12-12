@@ -326,8 +326,9 @@ controllers:
       cycle_time: 0.7      # 步态周期
       sw_mode: True        # 原地步态是否接受周期波函数
       r31_mode: true       # 步进相位 + 进入/重入清零历史(零前缀，对齐训练 reset)
-      diag_record_every_control_tick: true  # 行走 CSV 与 BIN 按控制周期采样
-      diag_max_duration_s: 15    # 每次进入行走的 walk_diag CSV 上限（秒）
+      diag_record_every_control_tick: false  # CSV 与 BIN 按推理拍采样：当前 decimation=10，为 100Hz
+      diag_max_duration_s: 30    # 每次进入行走的 walk_diag CSV 上限（秒）
+      tm_max_duration_s: 30      # 同会话 BIN 上限（秒）
       cmd_timeout_s: 0.25        # 速度指令超时后，策略以零指令运行
       cmd_threshold: 0.05
     obs_scales:
@@ -374,10 +375,11 @@ controllers:
     damping:    [6.0,  3.0,  3.0,   4.0,  2.0,   2.0,  3.0,
                  6.0,  3.0,  3.0,   4.0,  2.0,   2.0,  3.0 ]
     walk_step_conf:
-      diag_record_every_control_tick: true  # 行走 CSV 与 BIN 按控制周期采样
+      diag_record_every_control_tick: false  # CSV 与 BIN 按推理拍采样：当前 decimation=10，为 100Hz
       action_scale: 0.5    # 推理的增量结果，缩放系数
       decimation: 10       # 采样间隔
-      diag_max_duration_s: 15    # 每次进入行走的 walk_diag CSV 上限（秒）
+      diag_max_duration_s: 30    # 每次进入行走的 walk_diag CSV 上限（秒）
+      tm_max_duration_s: 30      # 同会话 BIN 上限（秒）
       cycle_time: 1      # 步态周期
       sw_mode: True        # 原地步态是否接受周期波函数
       cmd_threshold: 0.05 
