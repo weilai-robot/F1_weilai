@@ -54,6 +54,14 @@ sudo rm -f /dev/shm/fastrtps_* 2>/dev/null
 # log 目录若被 root 占了，改回当前用户属主
 sudo chown -R "$(id -u):$(id -g)" "./log" 2>/dev/null
 
+# ===== 全程终端日志双写（2026-12-07 张倩建议）=====
+# 本脚本起（含 preflight/RT 验证/TEARDOWN/aimrt_main 子进程全部输出）终端照常显示,
+# 同时落 ./log/console_run_<时间戳>.log 全量存档 —— aimrt 自身 logger 只覆盖其内部,
+# 启动器与排障打点原本不落盘; 排查证据从此随每次运行自动留存, 无需手动 tee/复制
+mkdir -p ./log 2>/dev/null
+CONSOLE_LOG="./log/console_run_$(date +%Y%m%d_%H%M%S).log"
+exec > >(tee -a "$CONSOLE_LOG") 2>&1
+
 G=$'\033[32m'; Y=$'\033[33m'; R=$'\033[31m'; B=$'\033[36m'; N=$'\033[0m'
 log(){ echo "${B}[run_main]${N} $*"; }
 ok(){ echo "  ${G}✓${N} $*"; }
@@ -68,27 +76,33 @@ ng(){ echo "  ${R}✗${N} $*"; }
 # 只有 aimrt_main 活着才能做，shell 在进程外做不了。超时强杀时电机可能仍使能→告警人工断电。
 cleanup() {
     trap '' SIGINT SIGTERM SIGHUP
+    local _t0=$(date +%s.%N)
     if [ -z "$AIMRT_PID" ] || ! kill -0 "$AIMRT_PID" 2>/dev/null; then
         exit 0
     fi
-    log "收到终止信号，向 aimrt_main($AIMRT_PID) 转发 SIGTERM（给 Shutdown 下使能电机的机会）"
+    log "[TEARDOWN][$(date +%s.%N)] 信号收到 (trap 入口), aimrt_pid=$AIMRT_PID, SHUTDOWN_TIMEOUT=${SHUTDOWN_TIMEOUT}s (超时看门狗)"
+    log "[TEARDOWN][$(date +%s.%N)] 转发 SIGTERM 给 aimrt_main($AIMRT_PID)（给 Shutdown 下使能电机的机会）"
     kill -TERM "$AIMRT_PID" 2>/dev/null
     # 看门狗: 超时前校验 PID 仍属 aimrt_main (防 PID 复用误杀后续进程), 超时才强杀
     ( sleep "$SHUTDOWN_TIMEOUT"
       if [ -d "/proc/$AIMRT_PID" ] && grep -aq aimrt_main "/proc/$AIMRT_PID/cmdline" 2>/dev/null; then
           kill -KILL "$AIMRT_PID" 2>/dev/null
+          echo "${R}[run_main][TEARDOWN][$(date +%s.%N)] 看门狗强杀: aimrt 在 ${SHUTDOWN_TIMEOUT}s 内未退出${N}"
       fi ) &
     local killer=$!
     wait "$AIMRT_PID" 2>/dev/null
     local ec=$?
-    # 强杀看门狗子 shell: 温和 TERM 会撞上"子 shell 在 sleep 中不响应信号"的 bash 语义,
-    # wait "$killer" 干等 ~29s —— 即 Ctrl+C 后终端卡 30s 的根因 (真机四轮采样+对照实验定位)
+    local _t1=$(date +%s.%N)
+    # 强杀看门狗子 shell: 若用温和 TERM, 子 shell 正在 sleep 中不响应信号,
+    # wait "$killer" 会干等 sleep 结束 (~29s) —— 这就是 Ctrl+C 后终端卡 30s 的根因 (2026-12-07 定位)
     kill -9 "$killer" 2>/dev/null; wait "$killer" 2>/dev/null
     if [ "$ec" -eq 137 ]; then
         echo "${R}[run_main] aimrt_main 被 SIGKILL 强杀（超时），电机可能未下使能，请人工断电确认！${N}"
+        echo "${R}[run_main][TEARDOWN][$(date +%s.%N)] 强杀路径: aimrt 在 ${SHUTDOWN_TIMEOUT}s 内未退出 —— Shutdown 疑似卡住, 对照 7aa8254 模块锚点定位卡点 (join/DisableAllActuator/Stop)${N}"
     else
         log "aimrt_main 退出，code=$ec"
     fi
+    log "[TEARDOWN][$(date +%s.%N)] 信号→aimrt退出 耗时 $(awk "BEGIN{printf \"%.2f\", $_t1-$_t0}")s, exit_code=$ec"
     exit "$ec"
 }
 
@@ -99,8 +113,9 @@ cleanup() {
 release_neck() {
     [ "${_neck_enabled:-0}" = 1 ] || return
     if [ -e "${NECK_PORT:-}" ]; then
+        log "[TEARDOWN][$(date +%s.%N)] 颈部舵机下使能开始 (EXIT trap, timeout 5s)"
         timeout 5 python3 -c "import sys; sys.path.insert(0, '${HERE}'); from htd35h_controller import HTD35HController; import time; c=HTD35HController(port='${NECK_PORT}', baudrate=115200); c.enable_torque_all([1,2], False); time.sleep(0.3); c.close()" 2>/dev/null
-        log "颈部舵机已下使能"
+        log "[TEARDOWN][$(date +%s.%N)] 颈部舵机下使能结束"
     fi
 }
 trap release_neck EXIT
