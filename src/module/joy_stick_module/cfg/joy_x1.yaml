@@ -43,5 +43,5 @@ twist_pubs:
       x_neg_scale: 0.0
       y_scale: 0.20
       y_neg_scale: 0.20
-      z_scale: 0.2
-      z_neg_scale: 0.2
+      z_scale: 0.3
+      z_neg_scale: 0.3
