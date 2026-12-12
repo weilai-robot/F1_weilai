@@ -1,0 +1,74 @@
+{
+ "label": "t361_9500",
+ "source": "TASK_20261211_361",
+ "recipe": "stage2_from_t218_100hz",
+ "training_code_commit": "6027bc6490cdef2d82689664150aecb928eacd9d",
+ "checkpoint_iteration": 2000,
+ "cumulative_updates": 9500,
+ "checkpoint_sha256": "844c3225cc10f099f92538955fc1f48e54a907e9d3694ebbe3b9ce0ffc5f75d9",
+ "onnx_sha256": "adce46faf7e5fe2761d7874f688769cc8ff4d93c5cc229bb79a3a06fd097adac",
+ "parent": {
+  "source_task": "TASK_20261211_218",
+  "iteration": 1500,
+  "cumulative_updates": 7500,
+  "sha256": "486417b8a72c9c4616ba05ee26a6d2c254ca840b2cba0989e63de7dee6f132a5"
+ },
+ "training": {
+  "action_delay_ms": [
+   5,
+   30
+  ],
+  "feedback_delay_ms": [
+   0,
+   30
+  ],
+  "delivery_tau_s": 0.007,
+  "nominal_identification": true,
+  "lin_vel_x": [
+   0.1,
+   0.4
+  ],
+  "swing_foot_window": [
+   0.02,
+   0.04
+  ],
+  "heading_command": false,
+  "yaw_hold": true,
+  "cycle_time_s": 0.7,
+  "ankle_target_limiter_enabled": false
+ },
+ "identification_sha256": "54cc440d241438e094b7b58ccbdd06dd9e3d93c4bc7fdefa2a94089471da3b1b",
+ "control": {
+  "joint_order_per_leg": [
+   "hip_pitch_joint",
+   "hip_roll_joint",
+   "hip_yaw_joint",
+   "knee_pitch_joint",
+   "ankle_pitch_joint",
+   "ankle_roll_joint"
+  ],
+  "stiffness_per_leg": [
+   70.0,
+   70.0,
+   90.0,
+   90.0,
+   60.0,
+   45.0
+  ],
+  "damping_per_leg": [
+   9.5,
+   9.0,
+   4.2,
+   7.0,
+   4.3,
+   2.3
+  ]
+ },
+ "integration_validation": {
+  "onnx_checker": "passed",
+  "pytorch_onnx_parity": "passed",
+  "simulator_replay": "not_run_by_this_integration",
+  "robot_validation": "not_run_by_this_integration"
+ },
+ "metadata_source": "GM task/code binding and pinned recipe; original sidecar unavailable"
+}

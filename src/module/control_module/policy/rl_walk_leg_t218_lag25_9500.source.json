@@ -1,0 +1,245 @@
+{
+ "label": "t218_lag25_9500",
+ "source": "server_stage2_from_t218_lag25_20261211",
+ "recipe": "stage2_from_t218_lag25_100hz",
+ "training_code_commit": "c445fc901206864bea0d08b1a22beb45c3b16e52",
+ "checkpoint_iteration": 2000,
+ "cumulative_updates": 9500,
+ "checkpoint_sha256": "b6891e2f1f80c0b1e3e83ed7fddd48967d34c4574e8b08c435d405d5bb084d9e",
+ "onnx_sha256": "b551d73f65e44ec1fda3b1d353962402296be9ab62ea7b335f71b49270b6c7b2",
+ "parent": {
+  "source_task": "TASK_20261211_218",
+  "iteration": 1500,
+  "cumulative_updates": 7500,
+  "sha256": "486417b8a72c9c4616ba05ee26a6d2c254ca840b2cba0989e63de7dee6f132a5"
+ },
+ "training": {
+  "action_delay_ms": [
+   5,
+   25
+  ],
+  "feedback_delay_ms": [
+   0,
+   25
+  ],
+  "delivery_tau_s": 0.007,
+  "nominal_identification": true,
+  "lin_vel_x": [
+   0.1,
+   0.4
+  ],
+  "swing_foot_window": [
+   0.02,
+   0.04
+  ],
+  "heading_command": false,
+  "yaw_hold": true,
+  "cycle_time_s": 0.7,
+  "ankle_target_limiter_enabled": false
+ },
+ "identification_sha256": "54cc440d241438e094b7b58ccbdd06dd9e3d93c4bc7fdefa2a94089471da3b1b",
+ "control": {
+  "joint_order_per_leg": [
+   "hip_pitch_joint",
+   "hip_roll_joint",
+   "hip_yaw_joint",
+   "knee_pitch_joint",
+   "ankle_pitch_joint",
+   "ankle_roll_joint"
+  ],
+  "stiffness_per_leg": [
+   70.0,
+   70.0,
+   90.0,
+   90.0,
+   60.0,
+   45.0
+  ],
+  "damping_per_leg": [
+   9.5,
+   9.0,
+   4.2,
+   7.0,
+   4.3,
+   2.3
+  ]
+ },
+ "integration_validation": {
+  "onnx_checker": "passed",
+  "pytorch_onnx_parity": "passed",
+  "simulator_replay": "not_run_by_this_integration",
+  "robot_validation": "not_run_by_this_integration"
+ },
+ "original_checkpoint_sidecar": {
+  "schema_version": 1,
+  "robot": "F1-12DOF",
+  "task": "f1_walk_stage2",
+  "goal_revision": "F1-WALK-100HZ-v9-t218-s2-lag25",
+  "iteration": 2000,
+  "robot_contract_sha256": "da6bff92888ffc763add98069d3cd8b121eff486ac2d22927a4453cec6c4444e",
+  "identification_sha256": "54cc440d241438e094b7b58ccbdd06dd9e3d93c4bc7fdefa2a94089471da3b1b",
+  "checkpoint_sha256": "b6891e2f1f80c0b1e3e83ed7fddd48967d34c4574e8b08c435d405d5bb084d9e",
+  "parent": {
+   "path": "/home/robot/F1_train/yanni/t218-accept-20261211/model_1500.pt",
+   "sha256": "486417b8a72c9c4616ba05ee26a6d2c254ca840b2cba0989e63de7dee6f132a5",
+   "task": "f1_walk_stage1",
+   "iteration": 1500,
+   "source_task_id": "TASK_20261211_218"
+  },
+  "urdf_sha256": "70e728a94f63032d9355afcf6fb473640e1235e1122417ffa71a9c066019c710",
+  "recipe": "stage2_from_t218_lag25_100hz",
+  "init": "weights_only_warm_start_t218_1500",
+  "lateral_swing_direction_weight": 0.0,
+  "velocity_progress_bonus": {
+   "pure_forward": 1.5,
+   "pure_lateral": 0.6,
+   "forward_turn": 0.5
+  },
+  "sagittal_sampling": "continuous_lin_vel_x_range",
+  "lin_vel_x_range": [
+   0.1,
+   0.4
+  ],
+  "ankle_target_limiter": "disabled_in_training_and_deploy",
+  "ankle_pitch_soft_lower": {
+   "floor_rad": -0.38,
+   "error_scale_rad": 0.05,
+   "weight": -0.5,
+   "gate": "all_modes",
+   "joints": [
+    "left_ankle_pitch_joint",
+    "right_ankle_pitch_joint"
+   ]
+  },
+  "ankle_motor_margin": {
+   "threshold_rad": 0.35,
+   "error_scale_rad": 0.1,
+   "weight": -0.5,
+   "gate": "all_modes",
+   "map_revision": "hardware_aligned_20261102",
+   "map_sha256": "4e13f1220bc915fb86f71ffbbcbe633eda27a147aa9e7f26a22841521114ce92",
+   "table_sha256": "1dc30b4ab5c0200a20182c5e7968fb71e3f082ae2474098e18bb91e949bb0d83",
+   "npz_sha256": "37967b5423eb8ae96d657e2eca8a1408e226877ae6724e99ed0e8f8a9a57aca1"
+  },
+  "swing_joint_delta": [
+   -0.2,
+   0.05,
+   -0.11,
+   0.28,
+   -0.08,
+   0.0,
+   -0.2,
+   -0.05,
+   0.11,
+   0.28,
+   -0.08,
+   0.0
+  ],
+  "swing_foot_window": [
+   0.02,
+   0.04
+  ],
+  "cycle_time_s": 0.7,
+  "heading_command": false,
+  "delay_curriculum": false,
+  "delay_segments": null,
+  "segment_iterations": null,
+  "budget_updates": 2000,
+  "parent_iteration": 1500,
+  "parent_sha256": "486417b8a72c9c4616ba05ee26a6d2c254ca840b2cba0989e63de7dee6f132a5",
+  "cumulative_updates": 9500,
+  "nominal_identification": true,
+  "final_delay_action_ms": [
+   5,
+   25
+  ],
+  "final_delay_feedback_ms": [
+   0,
+   25
+  ],
+  "delivery_tau_s_override": 0.007,
+  "gait_time_range": {
+   "stand": [
+    2,
+    3
+   ],
+   "walk_sagittal": [
+    2,
+    6
+   ],
+   "walk_lateral": [
+    2,
+    3
+   ],
+   "rotate": [
+    2,
+    3
+   ],
+   "walk_omnidirectional": [
+    4,
+    6
+   ]
+  },
+  "monitor_every_updates": 400,
+  "monitor_thresholds": {
+   "action_noise_std_range": [
+    0.13,
+    0.16
+   ],
+   "feet_clearance_min": 0.055,
+   "tracking_lin_vel_target": 0.8
+  },
+  "acceptance": {
+   "lag_modes": [
+    "play",
+    "train"
+   ],
+   "cases_complete": 9,
+   "forward_vx_min": 0.22,
+   "lateral_and_cold_vy_min": 0.24,
+   "turn_stop_abs_vx_max": 0.05,
+   "step_uniformity": {
+    "forward_window_s": [
+     0.5,
+     10.0
+    ],
+    "required_period": 1,
+    "no_three_step_scuff": true,
+    "no_short_step_pattern": true
+   },
+   "ankle": {
+    "oob_fraction_max": 0.0,
+    "stance_pitch_floor_rad": -0.4,
+    "stance_below_floor_fraction_max": 0.01,
+    "joint_map_margin_min_rad": 0.06
+   },
+   "jacobian": {
+    "stand_abs_d_lap_d_dq_lap": 0.26,
+    "walk_d_lhp_d_gy": 0.4,
+    "stand_impulse_ang_vel_norm": 1.1,
+    "walk_impulse_ang_vel_norm": 1.95
+   },
+   "stand_zero": {
+    "landing_window_s": [
+     0.5,
+     1.0
+    ],
+    "landing_lap_des_pp_max_deg": 3.5,
+    "landing_tau_sd_max_nm": 0.85,
+    "steady_start_time_s": 1.5,
+    "steady_lap_des_pp_max_deg": 0.5
+   }
+  },
+  "hedge_track": "T218_STAGE2",
+  "reference_recipe": "stage2_r14_nominal_mild_100hz",
+  "yaw_hold": {
+   "enabled": true,
+   "raw_yaw_stand_gate": true
+  },
+  "parent_cumulative_iterations": 7500,
+  "parent_source_task_id": "TASK_20261211_218",
+  "comparison_recipe": "stage2_from_t218_100hz",
+  "comparison_variable": "action_and_feedback_delay_upper_bound_30_to25_ms"
+ },
+ "metadata_source": "original runner sidecar and server completion/code binding"
+}

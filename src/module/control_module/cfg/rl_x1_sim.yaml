@@ -239,7 +239,7 @@ controllers:
     init_state: [-0.28649936, 0.0,  0.0, 0.49, -0.20350064, 0.0,
                 -0.28649936, 0.0,  0.0, 0.49, -0.20350064, 0.0]
     # ===== 模型块（整块注释切换）：模型标签 + ONNX 路径 + 该路线 Kp/Kd =====
-    # 当前启用：stage2_v2_11500（stage1_v2 9000 + stage2_v2 2500，低抬[0.02,0.04]+yaw_hold+辨识后增益）。切换时注释本组、启用对应组。
+    # 当前启用：t361_9500（T218 7500 + 2000）；组 10 为 lag25 对照，增益相同。整块注释切换。
     # --- 组 1: r11_6000（辨识前增益） ---
     # model_label: r11_6000
     # policy_file: cfg/control_module/policy/rl_walk_leg_r11_6000.onnx
@@ -290,12 +290,26 @@ controllers:
     # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
     #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
     # --- 组 8: stage2_v2_11500（stage1_v2 9000 + stage2_v2 2500，低抬[0.02,0.04]+lin_vel_x[0.1,0.4]+yaw_hold+双踝实测约束） ---
-    model_label: stage2_v2_11500
-    policy_file: cfg/control_module/policy/rl_walk_leg_stage2_v2_11500.onnx
+    # model_label: stage2_v2_11500
+    # policy_file: cfg/control_module/policy/rl_walk_leg_stage2_v2_11500.onnx
+    # stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
+    #              70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
+    # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
+    #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
+    # --- 组 9: t361_9500（GM T361，训练 action[5,30]/feedback[0,30] ms + 7ms，累计9500） ---
+    model_label: t361_9500
+    policy_file: cfg/control_module/policy/rl_walk_leg_t361_9500.onnx
     stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
                  70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
     damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
                  9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
+    # --- 组 10: t218_lag25_9500（服务器对照，训练 action[5,25]/feedback[0,25] ms + 7ms，累计9500） ---
+    # model_label: t218_lag25_9500
+    # policy_file: cfg/control_module/policy/rl_walk_leg_t218_lag25_9500.onnx
+    # stiffness:  [70.0, 70.0, 90.0, 90.0, 60.0, 45.0,
+    #              70.0, 70.0, 90.0, 90.0, 60.0, 45.0]
+    # damping:    [9.5,  9.0,  4.2,  7.0,  4.3,  2.3,
+    #              9.5,  9.0,  4.2,  7.0,  4.3,  2.3]
     ankle_target_limit:
       # enabled: true  # 可显式覆盖 model_labels（false 禁用）
       model_labels: [r15_A_8500]

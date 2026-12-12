@@ -1,0 +1,16 @@
+{
+ "label": "t218_lag25_9500",
+ "task": "server_stage2_from_t218_lag25_20261211",
+ "iteration": 2000,
+ "checkpoint": "D:\\\u5de5\u4f5c\u8d44\u6599\\02\u673a\u5668\u4eba\\01F1\u9879\u76ee\\f1-100hz-monitor\\deploy-t361-lag25-20261212\\lag25\\model_2000.pt",
+ "checkpoint_sha256": "b6891e2f1f80c0b1e3e83ed7fddd48967d34c4574e8b08c435d405d5bb084d9e",
+ "onnx": "D:\\\u5de5\u4f5c\u8d44\u6599\\02\u673a\u5668\u4eba\\01F1\u9879\u76ee\\1_deploy_F1_weilai\\src\\module\\control_module\\policy\\rl_walk_leg_t218_lag25_9500.onnx",
+ "onnx_sha256": "b551d73f65e44ec1fda3b1d353962402296be9ab62ea7b335f71b49270b6c7b2",
+ "onnx_bytes": 1893983,
+ "opset": 11,
+ "torch_version": "2.6.0+cpu",
+ "onnx_runtime_version": "1.23.2",
+ "verify_samples": 35,
+ "max_abs_diff_torch_vs_onnx": 0.000152587890625,
+ "max_rel_diff_scaled": 1.621246337890625e-05
+}

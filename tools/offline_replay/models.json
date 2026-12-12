@@ -46,5 +46,23 @@
   "policy_file": "cfg/control_module/policy/rl_walk_leg_r18_7500.onnx",
   "stiffness": [70.0, 70.0, 90.0, 90.0, 60.0, 45.0],
   "damping": [9.5, 9.0, 4.2, 7.0, 4.3, 2.3]
+ },
+ "t361_9500": {
+  "task": "TASK_20261211_361",
+  "iteration": 2000,
+  "cumulative_updates": 9500,
+  "route": "identified",
+  "policy_file": "cfg/control_module/policy/rl_walk_leg_t361_9500.onnx",
+  "stiffness": [70.0, 70.0, 90.0, 90.0, 60.0, 45.0],
+  "damping": [9.5, 9.0, 4.2, 7.0, 4.3, 2.3]
+ },
+ "t218_lag25_9500": {
+  "task": "server_stage2_from_t218_lag25_20261211",
+  "iteration": 2000,
+  "cumulative_updates": 9500,
+  "route": "identified",
+  "policy_file": "cfg/control_module/policy/rl_walk_leg_t218_lag25_9500.onnx",
+  "stiffness": [70.0, 70.0, 90.0, 90.0, 60.0, 45.0],
+  "damping": [9.5, 9.0, 4.2, 7.0, 4.3, 2.3]
  }
 }

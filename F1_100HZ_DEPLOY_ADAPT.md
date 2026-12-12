@@ -12,9 +12,12 @@
 | `r14_6000` | TASK_20261130_115 | 6000 | `rl_walk_leg_r14_6000.onnx` | `161226c5…2097eb318` | 辨识后 |
 | `r15_A_8500` | TASK_20261203_1144 | 2500（r14 6000 + 2500） | `rl_walk_leg_r15_A_8500.onnx` | `afe27b62…4840ef21` | 辨识后，A 组并联踝限幅 |
 | `r18_7500` | exp-20261207-002 | 1500（r14 6000 + 1500） | `rl_walk_leg_r18_7500.onnx` | `3764ea7c…b446f0` | 辨识后，R18 低抬脚 |
+| `t361_9500` | TASK_20261211_361 | 2000（T218 7500 + 2000 = 9500） | `rl_walk_leg_t361_9500.onnx` | `844c3225cc10f099f92538955fc1f48e54a907e9d3694ebbe3b9ce0ffc5f75d9` | 辨识后 |
+| `t218_lag25_9500` | server_stage2_from_t218_lag25_20261211 | 2000（T218 7500 + 2000 = 9500） | `rl_walk_leg_t218_lag25_9500.onnx` | `b6891e2f1f80c0b1e3e83ed7fddd48967d34c4574e8b08c435d405d5bb084d9e` | 辨识后 |
 
 - 导出方式：`ActorCriticF1Equivariant.act_inference()`（含镜像对偶平均）整体入图，固定 batch 1，`input float32[1,3102]`（66 帧 × 47，最旧帧在前）、`output float32[1,12]`、opset 11。脚本：`tools/onnx_export/export_f1_equivariant_onnx.py`。
 - 数值对齐（PyTorch vs onnxruntime 1.23.2，34 组输入含全零/±100 边界）：最大绝对差 9.2e-5 ~ 1.8e-4，对应缩放相对差 ≤2e-5；每份 ONNX 旁有 `.export.json` 记录。
+- T361 / lag25 本次导出分别验证 35 组输入，最大绝对差为 `0.0001068115234375` / `0.000152587890625`；来源：对应 `.export.json` 的 `verify_samples` / `max_abs_diff_torch_vs_onnx` 字段。
 - 血缘提醒：`r13_1500/2000` 属 TASK_20261127_171（该任务余额中断在 3400），其 sidecar 为事后重建、`parent: null`；r13 正式验收权重是 TASK_20261127_488，不在本部署配置内。r11 为辨识前物理模型（`identification_sha256: null`）。
 
 ## 2. 增益与姿态
@@ -24,7 +27,7 @@
 | 路线 | Kp | Kd |
 |---|---|---|
 | 辨识前（r11） | `[65, 88, 100, 81, 40, 100]` | `[6.5, 6.5, 13, 6.5, 1.5, 5.5]` |
-| 辨识后（r13/r14/r15 A/r18） | `[70, 70, 90, 90, 60, 45]` | `[9.5, 9.0, 4.2, 7.0, 4.3, 2.3]` |
+| 辨识后（r13/r14/r15 A/r18/T361/lag25） | `[70, 70, 90, 90, 60, 45]` | `[9.5, 9.0, 4.2, 7.0, 4.3, 2.3]` |
 
 `init_state = [-0.28649936, 0, 0, 0.49, -0.20350064, 0]`（各模型共用）；`action_scale 0.5`；obs_scales lin 2 / ang 1 / dof_pos 1 / dof_vel 0.05 / quat 1；`cycle_time 0.7`；`cmd_threshold 0.05`；clip 100/100。
 
@@ -38,16 +41,20 @@
     # policy_file: cfg/control_module/policy/rl_walk_leg_r11_6000.onnx
     # stiffness: ...
     ...
-    # --- 组 6: r18_7500（R18 低抬脚） ---
-    model_label: r18_7500
-    policy_file: cfg/control_module/policy/rl_walk_leg_r18_7500.onnx
+    # --- 组 9: t361_9500（GM T361） ---
+    model_label: t361_9500
+    policy_file: cfg/control_module/policy/rl_walk_leg_t361_9500.onnx
     stiffness: ...
     damping: ...
 ```
 
 启用哪组就把该组四行取消注释、把当前组注释掉；安装后 cfg 位于 `build/install/bin/cfg/control_module/`。离线验收可用 `tools/offline_replay/set_model.py --yaml <cfg> --model r14_6000` 自动切换（只改写未注释的有效行）。
 
-真机默认选择 `r18_7500`，`ankle_target_limit.enabled: false` 关闭上层踝目标角联合投影。改为 `true` 时对当前选中的模型开启，使用部署查表和 `margin_rad: 0.07`。驱动层反馈查表和故障保护独立生效。仿真默认选择 `r14_6000`，未显式配置 `enabled` 时仍按 `model_labels` 对 A 生效。
+真机与仿真配置当前均默认 `t361_9500`；`t218_lag25_9500` 为同父模型的服务器对照。两者均来自 T218 的 7500 累计轮，新增 2000 轮，累计 9500，不能与旧 `stage1_v2_9000` / `stage2_v2_11500` 混淆。可整块切换组 9/10，或运行 `python tools/offline_replay/set_model.py --yaml src/module/control_module/cfg/rl_x1.yaml --model t218_lag25_9500`（仿真配置需单独切换）。
+
+本次集成保持原部署设置：真机目标角联合投影关闭、两路软件 LPF 关闭；仿真投影仅对 `r15_A_8500` 生效。训练中的 7 ms 踝滞后不代表本次开启部署 LPF，训练 `yaw_hold=True` 也不代表本次增加部署航向注入。两模型的唯一训练配置差异为动作/反馈延迟上界 30 ms 与 25 ms。
+
+来源与验证：每个新 ONNX 的 `.source.json` 记录父模型、累计轮数、训练提交、延迟及 SHA256；`.export.json` 记录 ONNX 检查及 PyTorch 数值对齐结果。lag25 保留原始 runner sidecar；T361 原始 sidecar 未由 GM 提供，来源使用 GM 任务绑定与固定提交配方。本次只核对权重、导出与配置，不代表已通过仿真五门或真机验收。
 
 ## 4. 100 Hz 时序与历史取帧
 

@@ -1,0 +1,16 @@
+{
+ "label": "t361_9500",
+ "task": "TASK_20261211_361",
+ "iteration": 2000,
+ "checkpoint": "D:\\\u5de5\u4f5c\u8d44\u6599\\02\u673a\u5668\u4eba\\01F1\u9879\u76ee\\f1-100hz-monitor\\deploy-t361-lag25-20261212\\t361\\model_2000.pt",
+ "checkpoint_sha256": "844c3225cc10f099f92538955fc1f48e54a907e9d3694ebbe3b9ce0ffc5f75d9",
+ "onnx": "D:\\\u5de5\u4f5c\u8d44\u6599\\02\u673a\u5668\u4eba\\01F1\u9879\u76ee\\1_deploy_F1_weilai\\src\\module\\control_module\\policy\\rl_walk_leg_t361_9500.onnx",
+ "onnx_sha256": "adce46faf7e5fe2761d7874f688769cc8ff4d93c5cc229bb79a3a06fd097adac",
+ "onnx_bytes": 1893956,
+ "opset": 11,
+ "torch_version": "2.6.0+cpu",
+ "onnx_runtime_version": "1.23.2",
+ "verify_samples": 35,
+ "max_abs_diff_torch_vs_onnx": 0.0001068115234375,
+ "max_rel_diff_scaled": 1.1284134416200686e-05
+}
