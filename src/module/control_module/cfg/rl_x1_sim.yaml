@@ -380,7 +380,9 @@ controllers:
       file_prefix: pm_diag
       max_duration_s: 30.0
     onnx_conf:
-      policy_file: cfg/control_module/policy/party_mimic/f1_dance_dr_v3_a50_s0_ucloud_deploy.onnx
+      # 切换策略只需切换下面 policy_file 注释行（参数完全一致）：
+      policy_file: cfg/control_module/policy/party_mimic/f1_dance_drlite_k1_t1ft_a50_s0_ucloud_deploy.onnx
+      # policy_file: cfg/control_module/policy/party_mimic/f1_dance_dr_v3_a50_s0_ucloud_deploy.onnx
       # 切换舞蹈只需修改下面这一行 motion_file：
       motion_file: cfg/control_module/policy/party_mimic/reference/dance1_subject3_255_706.npz
       # motion_file: cfg/control_module/policy/party_mimic/reference/dance2_subject4_6300_6450_dbl.npz
