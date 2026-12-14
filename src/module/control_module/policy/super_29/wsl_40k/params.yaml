@@ -260,5 +260,5 @@ joints:
   min_position: -0.4
   max_position: 0.4
   joint_pd_torque: true
-actor_sha256: 9d1faec2f64e3924adbe587e931bce8b2f13385ee7c0b9cc7d2ce5f0b7d1ba63
-onnx_sha256: 81facea0f57e2d479bae5ddf0955742aecf262a22bf8e266975eddd55c79d1c4
+actor_sha256: 6b78fdfdafdbc27cf0524025b637470fc6db0eaebc0562d197176f9d6dd6ed69
+onnx_sha256: 624b55ef043f053c1d2bb6d39ed2d80396518ca81c8ccd738646237860fec28e

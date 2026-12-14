@@ -1,10 +1,25 @@
 # F1 SuperMimic 29 关节行走
 
-`super_29` 同时内置 `exp_sm_f1_4.2`、`exp_sm_f1_4.3` 与 `exp_sm_f1_4.4s` 三套速度策略，存放在
-`src/module/control_module/policy/super_29/v4.2/`、`v4.3/` 和 `v4.4/`。在 `rl_x1.yaml`（真机）或
-`rl_x1_sim.yaml`（仿真）中修改 `controllers.super_29.active_model`（`"4.2"` / `"4.3"` / `"4.4"`，默认 `"4.3"`）
-即可一键切换并重启生效，无需重新编译。`params.yaml` 记录模型和原始权重的 SHA-256，
-以及训练关节顺序、默认姿态、逐关节动作缩放和 PD 参数。
+`super_29` 的四套速度策略存放在 `src/module/control_module/policy/super_29/`。
+真机使用 `rl_x1.yaml`，仿真使用 `rl_x1_sim.yaml`。两份配置中的
+`controllers.super_29.active_model` 当前均为 `"WS-40k"`。
+
+| 配置值 | 策略子目录 | 训练实验 |
+|---|---|---|
+| `"4.2"` | `v4.2/` | `exp_sm_f1_4.2` |
+| `"4.41s"` | `v4.41s/` | `exp_sm_f1_4.41s` |
+| `"WS-40k"` | `ws_40k/` | `exp_sm_f1_4.5` (`WS` 40k) |
+| `"WSL-40k"` | `wsl_40k/` | `exp_sm_f1_4.5` (`WSL` 40k) |
+
+每个目录中的 `super_29.onnx` 和 `params.yaml` 配套使用。参数文件记录模型和原始权重的 SHA-256、
+训练关节顺序、默认姿态、逐关节动作缩放和 PD 参数。安装目录已有对应文件时，修改配置后重启生效。
+在训练仓库根目录运行下列命令，可以单独验证 4.41s 的 RT 部署仿真，保持两份配置的默认选项不变。
+
+```sh
+python tools/replay_f1_rt_deploy_sim.py --model 4.41s --forward-speed 0.60 --after-only --out czy/sm_exp/artifacts/rt_441s_local
+```
+
+四项步态检查覆盖首步响应、拖尖、行走净空和停稳。请同时检查 CSV 中的 `cmd_vx` 与 `act_vx`，确认行走期间能持续跟速。
 
 ## 模式和手柄
 
