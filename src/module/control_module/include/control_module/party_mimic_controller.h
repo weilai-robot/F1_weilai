@@ -5,6 +5,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -29,6 +30,10 @@ class PartyMimicController : public ControllerBase {
   void SetTransitionStartCommand(const my_ros2_proto::msg::JointCommand& prev_cmd,
                                  int32_t control_freq) override;
   void SetLoggingActive(bool active) override;
+  void SetDiagState(const std::string& state, bool active);
+  void RecordPreparation(const my_ros2_proto::msg::JointCommand& cmd,
+                         const std::unordered_map<std::string, int>& indices,
+                         const std::map<std::string, double>& offsets);
   void StopLoggingWorker() override;
   void SetImuData(const sensor_msgs::msg::Imu imu_data) override;
 
@@ -46,6 +51,8 @@ class PartyMimicController : public ControllerBase {
   };
 
   struct DiagFrame {
+    const char* preparation = nullptr;  // literal only, safe across worker handoff
+    bool imu_valid = false;
     uint64_t session_id = 0;
     int64_t timestamp_ns = 0;
     int64_t loop_count = 0;
@@ -80,19 +87,20 @@ class PartyMimicController : public ControllerBase {
   };
 
   void LoadModel();
-  bool UpdateStateEstimation();
+  bool UpdateStateEstimation(bool apply_level = true);
   void InitWorldLevelFromStationaryAccel();
   void ComputeActions();
 
   void StartLoggingWorker();
   void LoggingWorkerLoop();
   void DrainDiagBuffer();
+  void PushDiagFrame(const DiagFrame& f);
   void CapturePreCmdDiagFrame();
   void EnqueuePendingDiagFrame(const my_ros2_proto::msg::JointCommand& joint_cmd,
                                const std::array<double, kMaxDiagJoints>& pos_des_arr);
-  void OpenDiagSessionFile(uint64_t session_id, int64_t first_ts_ns);
+  void OpenDiagSessionFile(uint64_t session_id, int64_t first_ts_ns, bool preparation);
   void CloseDiagSessionFile(const char* reason, bool keep_session_capped = false);
-  std::string BuildDiagHeader() const;
+  std::string BuildDiagHeader(bool preparation) const;
   std::string FormatDiagRow(const DiagFrame& f) const;
 
   struct StepConf {
@@ -240,6 +248,8 @@ class PartyMimicController : public ControllerBase {
   std::atomic<uint64_t> diag_dropped_count_{0};
   std::atomic<uint64_t> diag_active_session_{0};
   uint64_t diag_next_session_{0};
+  const char* prep_state_ = nullptr;
+  int64_t prep_tick_ = 0;
   bool diag_pending_frame_{false};
   DiagFrame diag_staging_frame_{};
 

@@ -484,6 +484,63 @@ void PartyMimicController::SetTransitionStartCommand(
   has_handover_ = true;
 }
 
+void PartyMimicController::SetDiagState(const std::string& state, bool active) {
+  if (!diag_conf_.enabled) return;
+  const bool continuing = prep_state_ && state == "stand" && !active;
+  prep_state_ = nullptr;
+  if (!active && state == "zero") prep_state_ = "zero";
+  if (continuing) prep_state_ = "stand";
+  prep_tick_ = 0;
+  if (!continuing) SetLoggingActive(active || prep_state_ != nullptr);
+}
+
+void PartyMimicController::RecordPreparation(
+    const my_ros2_proto::msg::JointCommand& cmd,
+    const std::unordered_map<std::string, int>& indices,
+    const std::map<std::string, double>& offsets) {
+  if (!prep_state_ || prep_tick_++ % step_conf_.decimation != 0) return;
+  // Only sample feedback. Never run the policy or reuse a previous dance's leveling.
+  const bool valid = UpdateStateEstimation(false);
+  auto& f = diag_staging_frame_;
+  f = DiagFrame{};
+  f.frame_idx = -1;
+  f.ref_q = {1.0, 0.0, 0.0, 0.0};
+  f.preparation = prep_state_;
+  f.imu_valid = valid;
+  f.session_id = diag_active_session_.load(std::memory_order_acquire);
+  f.timestamp_ns = NowRealtimeNs();
+  f.loop_count = prep_tick_ - 1;
+  f.raw_imu_q = propri_.raw_imu_quat;
+  f.raw_imu_w = propri_.raw_imu_gyro;
+  f.raw_imu_a = propri_.raw_imu_accel;
+  if (valid) {
+    f.pelvis_q = propri_.base_quat_wxyz;
+    f.pelvis_w = propri_.base_ang_vel;
+    f.motion_q = f.pelvis_q;
+    f.g_b = party_mimic::ProjectedGravityFromQuat(f.pelvis_q);
+  }
+  f.num_joints = num_joints_;
+  for (int i = 0; i < num_joints_; ++i) {
+    const auto& name = joint_names_[i];
+    f.q[i] = propri_.joint_pos[i];
+    f.qd[i] = propri_.joint_vel[i];
+    f.ref_q_j[i] = f.act[i] = f.pos_des[i] = NAN;
+    const auto it = indices.find(name);
+    if (it == indices.end() || static_cast<size_t>(it->second) >= cmd.name.size() ||
+        cmd.name[it->second] != name) {
+      f.pub_pos[i] = f.pub_eff[i] = f.pub_kp[i] = f.pub_kd[i] = NAN;
+      continue;
+    }
+    const size_t j = it->second;
+    const auto off = offsets.find(name);
+    f.pub_pos[i] = cmd.position[j] - (off == offsets.end() ? 0.0 : off->second);
+    f.pub_eff[i] = cmd.effort[j];
+    f.pub_kp[i] = cmd.stiffness[j];
+    f.pub_kd[i] = cmd.damping[j];
+  }
+  PushDiagFrame(f);
+}
+
 void PartyMimicController::SetLoggingActive(bool active) {
   if (!diag_conf_.enabled) return;
   diag_active_session_.store(active ? ++diag_next_session_ : 0, std::memory_order_release);
@@ -535,7 +592,7 @@ void PartyMimicController::LoggingWorkerLoop() {
   }
 }
 
-void PartyMimicController::OpenDiagSessionFile(uint64_t session_id, int64_t first_ts_ns) {
+void PartyMimicController::OpenDiagSessionFile(uint64_t session_id, int64_t first_ts_ns, bool preparation) {
   if (diag_file_session_ != 0) {
     CloseDiagSessionFile("next_session");
   }
@@ -545,14 +602,15 @@ void PartyMimicController::OpenDiagSessionFile(uint64_t session_id, int64_t firs
   }
   const std::string ts_str = FormatTimestampForFilename(first_ts_ns);
   std::ostringstream oss;
-  oss << dir << "/" << diag_conf_.file_prefix << "_" << ts_str << "_s" << session_id << ".csv";
+  oss << dir << "/" << (preparation ? "prep_" : "") << diag_conf_.file_prefix << "_" << ts_str
+      << "_s" << session_id << ".csv";
   diag_current_path_ = oss.str();
   diag_file_session_ = session_id;
   diag_file_start_ts_ns_ = first_ts_ns;
   diag_file_rows_ = 0;
   diag_file_capped_ = false;
   if (diag_logger_.Open(diag_current_path_, false, true)) {
-    (void)diag_logger_.WriteTextLine(BuildDiagHeader());
+    (void)diag_logger_.WriteTextLine(BuildDiagHeader(preparation));
     AIMRT_INFO("[PartyMimic][Diag] Started 50Hz CSV logging: {}", diag_current_path_);
   } else {
     AIMRT_ERROR("[PartyMimic][Diag] Failed to open CSV file: {}", diag_current_path_);
@@ -585,12 +643,12 @@ void PartyMimicController::DrainDiagBuffer() {
     const DiagFrame& f = diag_ring_[r];
     if (f.session_id != 0) {
       if (f.session_id != diag_file_session_) {
-        OpenDiagSessionFile(f.session_id, f.timestamp_ns);
+        OpenDiagSessionFile(f.session_id, f.timestamp_ns, f.preparation != nullptr);
       }
       if (diag_file_session_ == f.session_id && !diag_file_capped_) {
         const double elapsed_s =
             static_cast<double>(f.timestamp_ns - diag_file_start_ts_ns_) * 1e-9;
-        if (diag_conf_.max_duration_s > 0.0 && elapsed_s > diag_conf_.max_duration_s) {
+        if (!f.preparation && diag_conf_.max_duration_s > 0.0 && elapsed_s > diag_conf_.max_duration_s) {
           CloseDiagSessionFile("max_duration_reached", true);
         } else if (diag_logger_.IsOpen()) {
           (void)diag_logger_.WriteTextLine(FormatDiagRow(f));
@@ -603,7 +661,7 @@ void PartyMimicController::DrainDiagBuffer() {
   }
 }
 
-std::string PartyMimicController::BuildDiagHeader() const {
+std::string PartyMimicController::BuildDiagHeader(bool preparation) const {
   std::ostringstream oss;
   oss << "timestamp_ns,loop_count,frame_idx,clip_start_frame,clip_end_frame,in_lead_in,"
          "fault_mode,lumbar_limit_hits,delta_yaw_deg,world_level_tilt_deg,"
@@ -623,6 +681,7 @@ std::string PartyMimicController::BuildDiagHeader() const {
     oss << ",q_" << jn << ",qd_" << jn << ",ref_q_" << jn << ",act_" << jn << ",pos_des_" << jn
         << ",pub_pos_" << jn << ",pub_eff_" << jn << ",pub_kp_" << jn << ",pub_kd_" << jn;
   }
+  if (preparation) oss << ",stage,imu_valid";
   return oss.str();
 }
 
@@ -656,6 +715,7 @@ std::string PartyMimicController::FormatDiagRow(const DiagFrame& f) const {
         << f.pos_des[ui] << ',' << f.pub_pos[ui] << ',' << f.pub_eff[ui] << ',' << f.pub_kp[ui]
         << ',' << f.pub_kd[ui];
   }
+  if (f.preparation) oss << ',' << f.preparation << ',' << f.imu_valid;
   return oss.str();
 }
 
@@ -665,6 +725,7 @@ void PartyMimicController::CapturePreCmdDiagFrame() {
   if (sid == 0) return;
 
   DiagFrame& f = diag_staging_frame_;
+  f.preparation = nullptr;
   f.session_id = sid;
   f.timestamp_ns = NowRealtimeNs();
   f.loop_count = loop_count_;
@@ -732,6 +793,10 @@ void PartyMimicController::EnqueuePendingDiagFrame(
     f.pub_kd[ui] = joint_cmd.damping[ui];
   }
 
+  PushDiagFrame(f);
+}
+
+void PartyMimicController::PushDiagFrame(const DiagFrame& f) {
   const size_t w = diag_write_idx_.load(std::memory_order_relaxed);
   const size_t next = (w + 1) % kDiagRingCapacity;
   if (next == diag_read_idx_.load(std::memory_order_acquire)) {
@@ -742,7 +807,7 @@ void PartyMimicController::EnqueuePendingDiagFrame(
   diag_write_idx_.store(next, std::memory_order_release);
 }
 
-bool PartyMimicController::UpdateStateEstimation() {
+bool PartyMimicController::UpdateStateEstimation(bool apply_level) {
   {
     std::shared_lock<std::shared_mutex> lock(joint_state_mutex_);
     for (int i = 0; i < num_joints_; ++i) {
@@ -786,7 +851,7 @@ bool PartyMimicController::UpdateStateEstimation() {
   propri_.raw_imu_quat = raw_q;
 
   party_mimic::Vec4d corrected_q = raw_q;
-  if (imu_conf_.auto_level_from_accel) {
+  if (apply_level && imu_conf_.auto_level_from_accel) {
     // Left-multiply world-frame leveling quaternion (body angular velocity raw_w stays invariant).
     corrected_q = party_mimic::QuatNormalize(party_mimic::QuatMul(q_world_level_, corrected_q));
   }

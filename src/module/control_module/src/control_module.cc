@@ -162,6 +162,7 @@ bool ControlModule::MainLoop() {
       AIMRT_ERROR("rl_control_pub real-time setup failed, running without SCHED_FIFO/CPU affinity");
     }
     auto const period = nanoseconds(1'000'000'000 / freq_);
+    PartyMimicController* prep_logger = nullptr;
     time_point<high_resolution_clock, nanoseconds> next_iteration_time = high_resolution_clock::now();
 
     my_ros2_proto::msg::JointCommand cmd_msg;
@@ -200,10 +201,16 @@ bool ControlModule::MainLoop() {
             for (const auto& name : names) {
               controller_map_[name]->SetTransitionStartCommand(prev_cmd, freq_);
             }
+            prep_logger = nullptr;
             for (auto& [cname, ctrl] : controller_map_) {
               const bool active =
                   std::find(names.begin(), names.end(), cname) != names.end();
-              ctrl->SetLoggingActive(active);
+              if (auto* pm = dynamic_cast<PartyMimicController*>(ctrl.get())) {
+                pm->SetDiagState(now_state, active);
+                if (!active && (now_state == "zero" || now_state == "stand")) prep_logger = pm;
+              } else {
+                ctrl->SetLoggingActive(active);
+              }
             }
             AIMRT_INFO("Trigger event: [{}] -> {}", ev, now_state);
           }
@@ -226,6 +233,7 @@ bool ControlModule::MainLoop() {
         }
       }
       aimrt::channel::Publish<my_ros2_proto::msg::JointCommand>(joint_cmd_pub_, cmd_msg);
+      if (prep_logger) prep_logger->RecordPreparation(cmd_msg, joint_cmd_index_map_, joint_offset_map_);
     }
     AIMRT_INFO("Exit MainLoop.");
   } catch (const std::exception& e) {
