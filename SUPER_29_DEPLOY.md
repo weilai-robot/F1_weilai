@@ -1,8 +1,8 @@
 # F1 SuperMimic 29 关节行走
 
-`super_29` 的四套速度策略存放在 `src/module/control_module/policy/super_29/`。
+`super_29` 的六套速度策略存放在 `src/module/control_module/policy/super_29/`。
 真机使用 `rl_x1.yaml`，仿真使用 `rl_x1_sim.yaml`。两份配置中的
-`controllers.super_29.active_model` 当前均为 `"WS-40k"`。
+`controllers.super_29.active_model` 当前均为 `"SL46-40k"`。
 
 | 配置值 | 策略子目录 | 训练实验 |
 |---|---|---|
@@ -10,6 +10,8 @@
 | `"4.41s"` | `v4.41s/` | `exp_sm_f1_4.41s` |
 | `"WS-40k"` | `ws_40k/` | `exp_sm_f1_4.5` (`WS` 40k) |
 | `"WSL-40k"` | `wsl_40k/` | `exp_sm_f1_4.5` (`WSL` 40k) |
+| `"SL46-40k"` | `sl46_40k/` | `exp_sm_f1_4.6` (`SL46` 40k) |
+| `"S46-50k"` | `s46_50k/` | `exp_sm_f1_4.6` (`S46` 50k) |
 
 每个目录中的 `super_29.onnx` 和 `params.yaml` 配套使用。参数文件记录模型和原始权重的 SHA-256、
 训练关节顺序、默认姿态、逐关节动作缩放和 PD 参数。安装目录已有对应文件时，修改配置后重启生效。
