@@ -172,6 +172,39 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
     if (ic["auto_level_from_accel"]) {
       imu_conf_.auto_level_from_accel = ic["auto_level_from_accel"].as<bool>();
     }
+    if (ic["auto_zero_gyro_bias"]) {
+      imu_conf_.auto_zero_gyro_bias = ic["auto_zero_gyro_bias"].as<bool>();
+    }
+    if (ic["auto_gyro_bias_max"]) {
+      imu_conf_.auto_gyro_bias_max = ic["auto_gyro_bias_max"].as<double>();
+    }
+    if (ic["use_complementary_filter"]) {
+      imu_conf_.use_complementary_filter = ic["use_complementary_filter"].as<bool>();
+    }
+    if (ic["cf_kp"]) {
+      imu_conf_.cf_kp = std::max(0.0, ic["cf_kp"].as<double>());
+    }
+    if (ic["cf_acc_dev_low"]) {
+      imu_conf_.cf_acc_dev_low = std::max(0.0, ic["cf_acc_dev_low"].as<double>());
+    }
+    if (ic["cf_acc_dev_high"]) {
+      imu_conf_.cf_acc_dev_high =
+          std::max(imu_conf_.cf_acc_dev_low + 1e-4, ic["cf_acc_dev_high"].as<double>());
+    }
+    if (ic["cf_gyro_gate_low"]) {
+      imu_conf_.cf_gyro_gate_low = std::max(0.0, ic["cf_gyro_gate_low"].as<double>());
+    }
+    if (ic["cf_gyro_gate_high"]) {
+      imu_conf_.cf_gyro_gate_high =
+          std::max(imu_conf_.cf_gyro_gate_low + 1e-4, ic["cf_gyro_gate_high"].as<double>());
+    }
+    if (ic["stand_settle_delay_s"]) {
+      imu_conf_.stand_settle_delay_s = std::max(0.0, ic["stand_settle_delay_s"].as<double>());
+    }
+    if (ic["stand_quiet_streak_samples"]) {
+      imu_conf_.stand_quiet_streak_samples =
+          std::max(0, ic["stand_quiet_streak_samples"].as<int>());
+    }
     if (ic["auto_level_max_tilt_rad"]) {
       imu_conf_.auto_level_max_tilt_rad = ic["auto_level_max_tilt_rad"].as<double>();
     }
@@ -290,16 +323,21 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
     StartLoggingWorker();
   }
 
+  effective_gyro_bias_ = imu_conf_.gyro_bias;
+
   AIMRT_INFO(
       "[PartyMimic] Initialized: policy='{}', motion='{}' ({} frames @ {:.1f} Hz), "
       "J={}, H={}, K={}, decimation={}, imu_frame={} (comp_gyro={}, auto_level={}, "
+      "auto_gyro_zero={}, cf={} [kp={:.2f}], stand_settle={:.1f}s+{}f, "
       "mount_rpy=[{:.2f},{:.2f},{:.2f}]), align_yaw={}, lead_in={}f, return_stand={}f, lpf={}, "
       "lumbar_limit_guard={} (pitch=[{:.3f},{:.3f}], roll=[{:.3f},{:.3f}], N={}), "
       "diag_csv={} (dir='{}', max={}s)",
       onnx_conf_.policy_file, onnx_conf_.motion_file, raw_clip_.num_frames, raw_clip_.fps,
       num_joints_, history_steps_, goal_frames_, step_conf_.decimation,
       imu_conf_.use_torso_imu ? "torso->pelvis" : "pelvis", imu_conf_.compensate_gyro,
-      imu_conf_.auto_level_from_accel, imu_conf_.mount_rpy_deg[0], imu_conf_.mount_rpy_deg[1],
+      imu_conf_.auto_level_from_accel, imu_conf_.auto_zero_gyro_bias,
+      imu_conf_.use_complementary_filter, imu_conf_.cf_kp, imu_conf_.stand_settle_delay_s,
+      imu_conf_.stand_quiet_streak_samples, imu_conf_.mount_rpy_deg[0], imu_conf_.mount_rpy_deg[1],
       imu_conf_.mount_rpy_deg[2], align_cfg_.align_yaw, align_cfg_.lead_in_frames,
       align_cfg_.return_to_stand_frames, lpf_conf_.enabled, lumbar_safety_conf_.enabled,
       lumbar_safety_conf_.pitch_min, lumbar_safety_conf_.pitch_max, lumbar_safety_conf_.roll_min,
@@ -415,43 +453,101 @@ void PartyMimicController::RestartController() {
   handover_steps_total_ = 0;
   handover_step_count_ = 0;
   diag_pending_frame_ = false;
+  effective_gyro_bias_ = imu_conf_.gyro_bias;
   q_world_level_ = {1.0, 0.0, 0.0, 0.0};
   world_level_tilt_deg_ = 0.0;
   world_level_samples_ = 0;
+  cf_initialized_ = false;
+  q_cf_ = {1.0, 0.0, 0.0, 0.0};
+  cf_g_ref_ = 9.81;
+  cf_last_steady_ns_ = 0;
   std::fill(actions_.begin(), actions_.end(), 0.0f);
 }
 
 void PartyMimicController::SetImuData(const sensor_msgs::msg::Imu imu_data) {
   ControllerBase::SetImuData(imu_data);
-  if (!imu_conf_.auto_level_from_accel || !is_first_frame_.load(std::memory_order_acquire)) {
+  const bool need_calib = imu_conf_.auto_level_from_accel || imu_conf_.auto_zero_gyro_bias ||
+                          imu_conf_.use_complementary_filter;
+  if (!need_calib || !is_first_frame_.load(std::memory_order_acquire)) {
     return;
   }
+
+  const int64_t now_ns = NowSteadyNs();
   const double qw = imu_data.orientation.w;
   const double qx = imu_data.orientation.x;
   const double qy = imu_data.orientation.y;
   const double qz = imu_data.orientation.z;
   const double qn = std::sqrt(qw * qw + qx * qx + qy * qy + qz * qz);
-  const double wx = imu_data.angular_velocity.x - imu_conf_.gyro_bias[0];
-  const double wy = imu_data.angular_velocity.y - imu_conf_.gyro_bias[1];
-  const double wz = imu_data.angular_velocity.z - imu_conf_.gyro_bias[2];
-  const double wn = std::sqrt(wx * wx + wy * wy + wz * wz);
-  const double ax = imu_data.linear_acceleration.x;
-  const double ay = imu_data.linear_acceleration.y;
-  const double az = imu_data.linear_acceleration.z;
-  const double an = std::sqrt(ax * ax + ay * ay + az * az);
-  if (!std::isfinite(qn) || qn < 0.5 || !std::isfinite(wn) || wn > imu_conf_.auto_level_max_gyro ||
-      !std::isfinite(an) || an < 8.5 || an > 11.2) {
+  const party_mimic::Vec3d raw_w{imu_data.angular_velocity.x, imu_data.angular_velocity.y,
+                                 imu_data.angular_velocity.z};
+  const party_mimic::Vec3d raw_a{imu_data.linear_acceleration.x, imu_data.linear_acceleration.y,
+                                 imu_data.linear_acceleration.z};
+  const double wn =
+      std::sqrt(raw_w[0] * raw_w[0] + raw_w[1] * raw_w[1] + raw_w[2] * raw_w[2]);
+  const double an =
+      std::sqrt(raw_a[0] * raw_a[0] + raw_a[1] * raw_a[1] + raw_a[2] * raw_a[2]);
+
+  std::lock_guard<std::mutex> lock(calib_buf_mutex_);
+
+  // Only collect calibration samples after the robot has entered stand mode and finished settling
+  // from the zero->stand transition wobble (fallback: if system state was never notified, e.g.
+  // standalone unit/sim launch, still allow quiet-streak collection).
+  if (seen_system_state_) {
+    if (!in_stand_mode_) {
+      calib_quiet_streak_ = 0;
+      has_prev_calib_imu_ = false;
+      return;
+    }
+    const int64_t settle_ns =
+        static_cast<int64_t>(std::llround(imu_conf_.stand_settle_delay_s * 1e9));
+    if (now_ns - stand_enter_steady_ns_ < settle_ns) {
+      calib_quiet_streak_ = 0;
+      has_prev_calib_imu_ = false;
+      return;
+    }
+  }
+
+  const bool basic_ok = std::isfinite(qn) && qn >= 0.5 && std::isfinite(wn) &&
+                        wn <= imu_conf_.auto_level_max_gyro && std::isfinite(an) && an >= 8.8 &&
+                        an <= 10.9;
+  bool delta_ok = true;
+  if (basic_ok && has_prev_calib_imu_) {
+    const double dw = std::sqrt(
+        (raw_w[0] - prev_calib_w_[0]) * (raw_w[0] - prev_calib_w_[0]) +
+        (raw_w[1] - prev_calib_w_[1]) * (raw_w[1] - prev_calib_w_[1]) +
+        (raw_w[2] - prev_calib_w_[2]) * (raw_w[2] - prev_calib_w_[2]));
+    const double da = std::sqrt(
+        (raw_a[0] - prev_calib_a_[0]) * (raw_a[0] - prev_calib_a_[0]) +
+        (raw_a[1] - prev_calib_a_[1]) * (raw_a[1] - prev_calib_a_[1]) +
+        (raw_a[2] - prev_calib_a_[2]) * (raw_a[2] - prev_calib_a_[2]));
+    if (dw > 0.05 || da > 0.35) {
+      delta_ok = false;
+    }
+  }
+
+  if (std::isfinite(wn) && std::isfinite(an)) {
+    prev_calib_w_ = raw_w;
+    prev_calib_a_ = raw_a;
+    has_prev_calib_imu_ = true;
+  }
+
+  if (!basic_ok || !delta_ok) {
+    // Robot is still swaying or got bumped -> reset quiet streak without discarding an already
+    // collected settled window unless stand mode itself is re-entered.
+    calib_quiet_streak_ = 0;
     return;
   }
-  const party_mimic::Vec4d q_unit{qw / qn, qx / qn, qy / qn, qz / qn};
-  const party_mimic::Vec3d a_unit{ax / an, ay / an, az / an};
-  const party_mimic::Vec3d u_w = party_mimic::RotateVecByQuat(q_unit, a_unit);
 
-  std::lock_guard<std::mutex> lock(level_buf_mutex_);
-  level_buf_[level_buf_head_] = LevelSample{NowSteadyNs(), u_w};
-  level_buf_head_ = (level_buf_head_ + 1) % kLevelBufCapacity;
-  if (level_buf_count_ < kLevelBufCapacity) {
-    ++level_buf_count_;
+  ++calib_quiet_streak_;
+  if (calib_quiet_streak_ < imu_conf_.stand_quiet_streak_samples) {
+    return;
+  }
+
+  const party_mimic::Vec4d q_unit{qw / qn, qx / qn, qy / qn, qz / qn};
+  calib_buf_[calib_buf_head_] = CalibSample{now_ns, raw_w, raw_a, q_unit};
+  calib_buf_head_ = (calib_buf_head_ + 1) % kCalibBufCapacity;
+  if (calib_buf_count_ < kCalibBufCapacity) {
+    ++calib_buf_count_;
   }
 }
 
@@ -485,6 +581,30 @@ void PartyMimicController::SetTransitionStartCommand(
 }
 
 void PartyMimicController::SetDiagState(const std::string& state, bool active) {
+  // Always track stand settling state for post-settle IMU calibration, even if diag CSV is off.
+  {
+    std::lock_guard<std::mutex> lock(calib_buf_mutex_);
+    seen_system_state_ = true;
+    if (!active && state == "stand") {
+      in_stand_mode_ = true;
+      stand_enter_steady_ns_ = NowSteadyNs();
+      calib_buf_head_ = 0;
+      calib_buf_count_ = 0;
+      calib_quiet_streak_ = 0;
+      has_prev_calib_imu_ = false;
+    } else if (!active) {
+      // Leaving stand into zero/other non-dance state: invalidate old stand samples.
+      in_stand_mode_ = false;
+      calib_buf_head_ = 0;
+      calib_buf_count_ = 0;
+      calib_quiet_streak_ = 0;
+      has_prev_calib_imu_ = false;
+    } else {
+      // Entering dance mode: preserve calib_buf_ so frame 0 can consume the settled stand window.
+      in_stand_mode_ = false;
+    }
+  }
+
   if (!diag_conf_.enabled) return;
   const bool continuing = prep_state_ && state == "stand" && !active;
   prep_state_ = nullptr;
@@ -807,7 +927,54 @@ void PartyMimicController::PushDiagFrame(const DiagFrame& f) {
   diag_write_idx_.store(next, std::memory_order_release);
 }
 
-bool PartyMimicController::UpdateStateEstimation(bool apply_level) {
+void PartyMimicController::StepComplementaryFilter(const party_mimic::Vec3d& w_corr,
+                                                   const party_mimic::Vec3d& raw_a, double dt_s) {
+  if (!cf_initialized_ || !std::isfinite(dt_s) || dt_s <= 0.0) {
+    return;
+  }
+  party_mimic::Vec3d w_eff = w_corr;
+  const double an = std::sqrt(raw_a[0] * raw_a[0] + raw_a[1] * raw_a[1] + raw_a[2] * raw_a[2]);
+  const double wn = std::sqrt(w_corr[0] * w_corr[0] + w_corr[1] * w_corr[1] + w_corr[2] * w_corr[2]);
+  if (imu_conf_.cf_kp > 0.0 && std::isfinite(an) && an > 1e-3 && std::isfinite(wn)) {
+    const double dev = std::abs(an - cf_g_ref_) / cf_g_ref_;
+    double alpha_a = 0.0;
+    if (dev <= imu_conf_.cf_acc_dev_low) {
+      alpha_a = 1.0;
+    } else if (dev < imu_conf_.cf_acc_dev_high) {
+      alpha_a = (imu_conf_.cf_acc_dev_high - dev) /
+                (imu_conf_.cf_acc_dev_high - imu_conf_.cf_acc_dev_low);
+    }
+
+    double alpha_w = 0.0;
+    if (wn <= imu_conf_.cf_gyro_gate_low) {
+      alpha_w = 1.0;
+    } else if (wn < imu_conf_.cf_gyro_gate_high) {
+      alpha_w = (imu_conf_.cf_gyro_gate_high - wn) /
+                (imu_conf_.cf_gyro_gate_high - imu_conf_.cf_gyro_gate_low);
+    }
+
+    const double gain = imu_conf_.cf_kp * alpha_a * alpha_w;
+    if (gain > 0.0) {
+      // Predicted upward gravity in body frame: R(q_cf)^T * [0, 0, 1] = row 2 of R(q_cf).
+      const party_mimic::Mat3d R = party_mimic::QuatToMat(q_cf_);
+      const party_mimic::Vec3d v_pred{R[6], R[7], R[8]};
+      const party_mimic::Vec3d v_meas{raw_a[0] / an, raw_a[1] / an, raw_a[2] / an};
+      // Tilt error e = v_meas x v_pred (orthogonal to vertical -> zero world-yaw corruption).
+      const party_mimic::Vec3d e{v_meas[1] * v_pred[2] - v_meas[2] * v_pred[1],
+                                 v_meas[2] * v_pred[0] - v_meas[0] * v_pred[2],
+                                 v_meas[0] * v_pred[1] - v_meas[1] * v_pred[0]};
+      w_eff[0] += gain * e[0];
+      w_eff[1] += gain * e[1];
+      w_eff[2] += gain * e[2];
+    }
+  }
+
+  const party_mimic::Vec4d dq =
+      party_mimic::QuatExp({w_eff[0] * dt_s, w_eff[1] * dt_s, w_eff[2] * dt_s});
+  q_cf_ = party_mimic::QuatNormalize(party_mimic::QuatMul(q_cf_, dq));
+}
+
+bool PartyMimicController::UpdateStateEstimation(bool apply_imu_filter, bool step_cf) {
   {
     std::shared_lock<std::shared_mutex> lock(joint_state_mutex_);
     for (int i = 0; i < num_joints_; ++i) {
@@ -832,8 +999,9 @@ bool PartyMimicController::UpdateStateEstimation(bool apply_level) {
   propri_.raw_imu_accel = raw_a;
   propri_.raw_imu_gyro = raw_w;
 
+  const auto& bias = apply_imu_filter ? effective_gyro_bias_ : imu_conf_.gyro_bias;
   for (size_t i = 0; i < 3; ++i) {
-    raw_w[i] -= imu_conf_.gyro_bias[i];
+    raw_w[i] -= bias[i];
   }
 
   const double qnorm = std::sqrt(raw_q[0] * raw_q[0] + raw_q[1] * raw_q[1] + raw_q[2] * raw_q[2] +
@@ -851,12 +1019,26 @@ bool PartyMimicController::UpdateStateEstimation(bool apply_level) {
   propri_.raw_imu_quat = raw_q;
 
   party_mimic::Vec4d corrected_q = raw_q;
-  if (apply_level && imu_conf_.auto_level_from_accel) {
-    // Left-multiply world-frame leveling quaternion (body angular velocity raw_w stays invariant).
-    corrected_q = party_mimic::QuatNormalize(party_mimic::QuatMul(q_world_level_, corrected_q));
+  if (apply_imu_filter) {
+    if (imu_conf_.use_complementary_filter && cf_initialized_) {
+      if (step_cf) {
+        const int64_t now_ns = NowSteadyNs();
+        double dt_s = 0.001;
+        if (cf_last_steady_ns_ > 0 && now_ns > cf_last_steady_ns_) {
+          dt_s = std::clamp(static_cast<double>(now_ns - cf_last_steady_ns_) * 1e-9, 0.0002, 0.02);
+        }
+        cf_last_steady_ns_ = now_ns;
+        StepComplementaryFilter(raw_w, raw_a, dt_s);
+      }
+      corrected_q = q_cf_;
+    } else if (imu_conf_.auto_level_from_accel) {
+      // Left-multiply world-frame leveling quaternion (body angular velocity raw_w stays invariant).
+      corrected_q = party_mimic::QuatNormalize(party_mimic::QuatMul(q_world_level_, corrected_q));
+    }
   }
   if (imu_conf_.has_mount_corr) {
-    corrected_q = party_mimic::QuatNormalize(party_mimic::QuatMul(corrected_q, imu_conf_.q_mount_corr));
+    corrected_q =
+        party_mimic::QuatNormalize(party_mimic::QuatMul(corrected_q, imu_conf_.q_mount_corr));
   }
 
   if (imu_conf_.use_torso_imu) {
@@ -876,29 +1058,77 @@ bool PartyMimicController::UpdateStateEstimation(bool apply_level) {
   return true;
 }
 
-void PartyMimicController::InitWorldLevelFromStationaryAccel() {
-  constexpr int64_t kMaxAgeNs = 2'000'000'000LL;  // 2.0 s freshness window
+void PartyMimicController::InitImuCalibrationFromStationary() {
+  constexpr int64_t kMaxAgeNs = 10'000'000'000LL;  // 10 s freshness for settled stand window
   const int64_t now_ns = NowSteadyNs();
-  party_mimic::Vec3d u_sum{0.0, 0.0, 0.0};
+  party_mimic::Vec3d w_sum{0.0, 0.0, 0.0};
+  party_mimic::Vec3d a_sum{0.0, 0.0, 0.0};
+  party_mimic::Vec3d u_world_sum{0.0, 0.0, 0.0};
   int used = 0;
+  double stand_elapsed_s = -1.0;
   {
-    std::lock_guard<std::mutex> lock(level_buf_mutex_);
-    for (size_t i = 0; i < level_buf_count_; ++i) {
-      const auto& s = level_buf_[i];
+    std::lock_guard<std::mutex> lock(calib_buf_mutex_);
+    if (stand_enter_steady_ns_ > 0 && now_ns >= stand_enter_steady_ns_) {
+      stand_elapsed_s = static_cast<double>(now_ns - stand_enter_steady_ns_) * 1e-9;
+    }
+    for (size_t i = 0; i < calib_buf_count_; ++i) {
+      const auto& s = calib_buf_[i];
       if (now_ns - s.steady_ns <= kMaxAgeNs) {
-        u_sum[0] += s.u_world[0];
-        u_sum[1] += s.u_world[1];
-        u_sum[2] += s.u_world[2];
+        const double an = std::sqrt(s.raw_a[0] * s.raw_a[0] + s.raw_a[1] * s.raw_a[1] +
+                                    s.raw_a[2] * s.raw_a[2]);
+        if (an < 1e-3) continue;
+        w_sum[0] += s.raw_w[0];
+        w_sum[1] += s.raw_w[1];
+        w_sum[2] += s.raw_w[2];
+        a_sum[0] += s.raw_a[0];
+        a_sum[1] += s.raw_a[1];
+        a_sum[2] += s.raw_a[2];
+        const party_mimic::Vec3d a_unit{s.raw_a[0] / an, s.raw_a[1] / an, s.raw_a[2] / an};
+        const party_mimic::Vec3d u_w = party_mimic::RotateVecByQuat(s.raw_q, a_unit);
+        u_world_sum[0] += u_w[0];
+        u_world_sum[1] += u_w[1];
+        u_world_sum[2] += u_w[2];
         ++used;
       }
     }
   }
 
-  // Fallback to current frame-0 sample if buffer had too few fresh samples
-  if (used < 5) {
-    const double wx = propri_.raw_imu_gyro[0] - imu_conf_.gyro_bias[0];
-    const double wy = propri_.raw_imu_gyro[1] - imu_conf_.gyro_bias[1];
-    const double wz = propri_.raw_imu_gyro[2] - imu_conf_.gyro_bias[2];
+  // 1) Auto gyro bias zeroing from settled stand samples
+  effective_gyro_bias_ = imu_conf_.gyro_bias;
+  bool gyro_zeroed = false;
+  if (imu_conf_.auto_zero_gyro_bias) {
+    if (used >= 20) {
+      const party_mimic::Vec3d w_mean{w_sum[0] / used, w_sum[1] / used, w_sum[2] / used};
+      const double bnorm = std::sqrt(w_mean[0] * w_mean[0] + w_mean[1] * w_mean[1] +
+                                     w_mean[2] * w_mean[2]);
+      if (std::isfinite(bnorm) && bnorm <= imu_conf_.auto_gyro_bias_max) {
+        effective_gyro_bias_ = w_mean;
+        gyro_zeroed = true;
+      } else {
+        AIMRT_WARN(
+            "[PartyMimic] Auto gyro-zero rejected: |bias|={:.4f} > max={:.4f} rad/s (samples={}). "
+            "Falling back to configured gyro_bias.",
+            bnorm, imu_conf_.auto_gyro_bias_max, used);
+      }
+    } else {
+      AIMRT_WARN(
+          "[PartyMimic] Auto gyro-zero skipped: only {} settled stand samples (need >=20; "
+          "stand_elapsed={:.2f}s). Falling back to configured gyro_bias.",
+          used, stand_elapsed_s);
+    }
+  }
+
+  // 2) Gravity reference & horizontal attitude initialization
+  party_mimic::Vec3d a_mean{0.0, 0.0, 9.81};
+  bool has_a_mean = false;
+  if (used >= 5) {
+    a_mean = {a_sum[0] / used, a_sum[1] / used, a_sum[2] / used};
+    has_a_mean = true;
+  } else {
+    // Fallback to current frame-0 accel if robot entered dance before settling
+    const double wx = propri_.raw_imu_gyro[0] - effective_gyro_bias_[0];
+    const double wy = propri_.raw_imu_gyro[1] - effective_gyro_bias_[1];
+    const double wz = propri_.raw_imu_gyro[2] - effective_gyro_bias_[2];
     const double wn = std::sqrt(wx * wx + wy * wy + wz * wz);
     const double ax = propri_.raw_imu_accel[0];
     const double ay = propri_.raw_imu_accel[1];
@@ -906,30 +1136,37 @@ void PartyMimicController::InitWorldLevelFromStationaryAccel() {
     const double an = std::sqrt(ax * ax + ay * ay + az * az);
     if (std::isfinite(wn) && wn <= std::max(0.25, imu_conf_.auto_level_max_gyro) &&
         std::isfinite(an) && an >= 8.5 && an <= 11.2) {
+      a_mean = {ax, ay, az};
       const party_mimic::Vec3d a_unit{ax / an, ay / an, az / an};
-      u_sum = party_mimic::RotateVecByQuat(propri_.raw_imu_quat, a_unit);
+      u_world_sum = party_mimic::RotateVecByQuat(propri_.raw_imu_quat, a_unit);
       used = 1;
+      has_a_mean = true;
     }
   }
 
-  if (used == 0) {
+  if (!has_a_mean) {
     q_world_level_ = {1.0, 0.0, 0.0, 0.0};
     world_level_tilt_deg_ = 0.0;
     world_level_samples_ = 0;
+    cf_initialized_ = false;
     AIMRT_WARN(
-        "[PartyMimic] World auto-level skipped: no stationary accel samples available at entry.");
+        "[PartyMimic] Stationary IMU calibration skipped: no settled accel samples available "
+        "(stand_elapsed={:.2f}s). Keeping raw IMU attitude.",
+        stand_elapsed_s);
     return;
   }
 
+  // Compute DCU world-frame tilt residual (used for diagnostics & non-CF fallback)
   double tilt_rad = 0.0;
-  const party_mimic::Vec4d q_lvl = party_mimic::ComputeWorldLevelQuat(u_sum, &tilt_rad);
+  const party_mimic::Vec4d q_lvl = party_mimic::ComputeWorldLevelQuat(u_world_sum, &tilt_rad);
   if (imu_conf_.auto_level_max_tilt_rad > 0.0 && tilt_rad > imu_conf_.auto_level_max_tilt_rad) {
     q_world_level_ = {1.0, 0.0, 0.0, 0.0};
     world_level_tilt_deg_ = 0.0;
     world_level_samples_ = 0;
+    cf_initialized_ = false;
     AIMRT_WARN(
-        "[PartyMimic] World auto-level rejected: measured tilt={:.2f} deg > max_tilt={:.2f} deg "
-        "(samples={}). Keeping raw IMU world frame.",
+        "[PartyMimic] Stationary IMU calibration rejected: DCU tilt residual={:.2f} deg > "
+        "max_tilt={:.2f} deg (samples={}). Keeping raw IMU attitude.",
         tilt_rad * kRadToDeg, imu_conf_.auto_level_max_tilt_rad * kRadToDeg, used);
     return;
   }
@@ -937,12 +1174,34 @@ void PartyMimicController::InitWorldLevelFromStationaryAccel() {
   q_world_level_ = q_lvl;
   world_level_tilt_deg_ = tilt_rad * kRadToDeg;
   world_level_samples_ = used;
+
+  if (imu_conf_.use_complementary_filter) {
+    const double g_meas =
+        std::sqrt(a_mean[0] * a_mean[0] + a_mean[1] * a_mean[1] + a_mean[2] * a_mean[2]);
+    cf_g_ref_ = std::clamp(g_meas, 9.0, 10.6);
+    // Exact gravity-aligned initial horizontal attitude (Roll/Pitch from settled accel, Yaw from DCU)
+    const party_mimic::Vec4d q_tilt0 = party_mimic::ComputeWorldLevelQuat(a_mean);
+    const double yaw_align =
+        party_mimic::YawFromQuat(propri_.raw_imu_quat) - party_mimic::YawFromQuat(q_tilt0);
+    q_cf_ =
+        party_mimic::QuatNormalize(party_mimic::QuatMul(party_mimic::YawQuat(yaw_align), q_tilt0));
+    cf_last_steady_ns_ = now_ns;
+    cf_initialized_ = true;
+  } else {
+    cf_initialized_ = false;
+  }
+
+  AIMRT_INFO(
+      "[PartyMimic] Post-settle stand calib (samples={}, stand_elapsed={:.2f}s): "
+      "gyro_zero={} bias=({:+.5f},{:+.5f},{:+.5f}) rad/s | g_ref={:.3f} m/s^2 | "
+      "dcu_tilt_err={:.2f} deg | cf_active={} (kp={:.2f})",
+      used, stand_elapsed_s, gyro_zeroed, effective_gyro_bias_[0], effective_gyro_bias_[1],
+      effective_gyro_bias_[2], cf_g_ref_, world_level_tilt_deg_, cf_initialized_, imu_conf_.cf_kp);
 }
 
 void PartyMimicController::Update() {
-  const bool imu_ok = UpdateStateEstimation();
-
   if (is_first_frame_.load()) {
+    const bool imu_ok = UpdateStateEstimation(/*apply_imu_filter=*/false, /*step_cf=*/false);
     if (!imu_ok) {
       if (fault_mode_ != FaultMode::kInvalidImuAtStart) {
         fault_mode_ = FaultMode::kInvalidImuAtStart;
@@ -953,16 +1212,19 @@ void PartyMimicController::Update() {
       return;
     }
 
-    if (imu_conf_.auto_level_from_accel) {
-      InitWorldLevelFromStationaryAccel();
-      (void)UpdateStateEstimation();
+    if (imu_conf_.auto_level_from_accel || imu_conf_.auto_zero_gyro_bias ||
+        imu_conf_.use_complementary_filter) {
+      InitImuCalibrationFromStationary();
+      (void)UpdateStateEstimation(/*apply_imu_filter=*/true, /*step_cf=*/false);
       const auto raw_rpy = party_mimic::QuatToRpyDeg(propri_.raw_imu_quat);
       const auto pel_rpy = party_mimic::QuatToRpyDeg(propri_.base_quat_wxyz);
       AIMRT_INFO(
-          "[PartyMimic] World auto-level from accel: tilt={:.2f} deg (samples={}) | "
-          "raw_rpy=({:+.2f},{:+.2f}) deg -> leveled_pelvis_rpy=({:+.2f},{:+.2f}) deg",
-          world_level_tilt_deg_, world_level_samples_, raw_rpy[0], raw_rpy[1], pel_rpy[0],
-          pel_rpy[1]);
+          "[PartyMimic] Frame-0 attitude ready ({}): dcu_tilt_err={:.2f} deg (samples={}) | "
+          "raw_rpy=({:+.2f},{:+.2f}) deg -> pelvis_rpy=({:+.2f},{:+.2f}) deg",
+          cf_initialized_ ? "complementary_filter" : "world_auto_level", world_level_tilt_deg_,
+          world_level_samples_, raw_rpy[0], raw_rpy[1], pel_rpy[0], pel_rpy[1]);
+    } else {
+      (void)UpdateStateEstimation(/*apply_imu_filter=*/true, /*step_cf=*/false);
     }
 
     // First-frame alignment + trajectory construction + history fill
@@ -993,6 +1255,8 @@ void PartyMimicController::Update() {
     loop_count_ = 1;
     return;
   }
+
+  const bool imu_ok = UpdateStateEstimation(/*apply_imu_filter=*/true, /*step_cf=*/true);
 
   if (fault_mode_ != FaultMode::kNone) {
     if (loop_count_ % step_conf_.decimation == 0) {

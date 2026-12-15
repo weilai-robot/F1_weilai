@@ -373,6 +373,19 @@ Vec4d QuatMul(const Vec4d& a, const Vec4d& b) {
           a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]};
 }
 
+Vec4d QuatExp(const Vec3d& rot_vec_rad) {
+  const double theta = std::sqrt(rot_vec_rad[0] * rot_vec_rad[0] +
+                                 rot_vec_rad[1] * rot_vec_rad[1] +
+                                 rot_vec_rad[2] * rot_vec_rad[2]);
+  if (!std::isfinite(theta) || theta < 1e-12) {
+    return {1.0, 0.0, 0.0, 0.0};
+  }
+  const double half = 0.5 * theta;
+  const double s = (theta < 1e-5) ? (0.5 - theta * theta / 48.0) : (std::sin(half) / theta);
+  return QuatNormalize({std::cos(half), rot_vec_rad[0] * s, rot_vec_rad[1] * s,
+                        rot_vec_rad[2] * s});
+}
+
 Mat3d QuatToMat(const Vec4d& q_in) {
   const Vec4d q = QuatNormalize(q_in);
   const double w = q[0], x = q[1], y = q[2], z = q[3];

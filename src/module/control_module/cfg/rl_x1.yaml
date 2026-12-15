@@ -377,13 +377,24 @@ controllers:
       tail_hold_frames: 12      # 末尾补齐 >= K+2 静帧，规避部署图末 11 帧速度语义差异
       return_to_stand_seconds: 2.0  # 舞蹈结束后 2.0s 平滑回直立站姿，便于切回 stand_mode（设为 0 则保持末帧）
     imu_conf:
-      imu_frame: torso          # 真机 dcu_x1.yaml 使用 body DCU（上身 IMU），按腰部运动学反算回 base_link 骨盆系；若换装骨盆独立 IMU 改为 pelvis
-      compensate_gyro: True     # True: 扣减腰部相对角速度（默认）；False: 仅旋转姿态不减腰部角速度（排查 A/B 用）
-      auto_level_from_accel: True     # 切入舞蹈首帧基于静止加速度计自动调平世界系重力轴，消除上电 ApplyDcuImuOffset 造成的倾角零偏
-      auto_level_max_tilt_rad: 0.35   # 自动调平允许的最大偏置角（约 20°，超限拒绝调平防异常加速度计误触发）
+      imu_frame: torso                # 真机 dcu_x1.yaml 使用 body DCU（上身 IMU），按腰部运动学反算回 base_link 骨盆系；若换装骨盆独立 IMU 改为 pelvis
+      compensate_gyro: True           # True: 扣减腰部相对角速度（默认）；False: 仅旋转姿态不减腰部角速度（排查 A/B 用）
+      auto_zero_gyro_bias: True       # 基于 stand 站稳后 200 帧静止均值自动扣除三轴陀螺零偏（消除 X/Z ±0.013 rad/s 零偏）
+      auto_gyro_bias_max: 0.08        # 自动扣零安全上限 (rad/s, 约 4.6°/s)，超限回退到静态 gyro_bias
+      use_complementary_filter: True  # 启用陀螺积分 + 加速度/角速度门控 SO(3) 水平互补滤波，消除 DCU AHRS 滚转慢漂及转航向 Roll->Pitch 串扰
+      cf_kp: 0.25                     # 互补滤波重力修正增益 (rad/s, τ≈4s)，低频锁死真重力、高频免疫躯干线性加速度
+      cf_acc_dev_low: 0.05            # |a|-g_ref 相对偏差 <=5% 全权信任重力，>=20% 完全关闭加速度修正
+      cf_acc_dev_high: 0.20
+      cf_gyro_gate_low: 0.5           # |w| <=0.5 rad/s 全权信任重力，>=1.5 rad/s 屏蔽剧烈甩身离心加速度
+      cf_gyro_gate_high: 1.5
+      stand_settle_delay_s: 2.0       # 进入 stand 后先忽略前 2.0s（避开 zero->stand 过渡晃动）
+      stand_quiet_streak_samples: 300 # 需连续 300 帧(0.3s@1000Hz)满足静止判据后，才采集最新 200 帧站稳窗口用于标定
+      auto_level_from_accel: True     # 保留作为非互补滤波模式的回退，以及启动时计算 DCU 倾角残差日志
+      auto_level_max_tilt_rad: 0.35   # 自动标定允许的最大偏置角（约 20°，超限拒绝防异常加速度计误触发）
+      auto_level_max_gyro: 0.08       # 静止窗口陀螺模长门限 (rad/s, 约 4.6°/s，兼容 ±0.03 陀螺零偏同时剔除晃动)
       mount_rpy_deg: [0.0, 0.0, 0.0]  # 可选 IMU 静态安装零偏补偿 [roll, pitch, yaw] (deg)，正值表示直立时 IMU 读出的偏置角
-      gyro_bias: [0.0, 0.0, 0.0]
-      max_tilt_rad: 0.85        # 倾角安全保护阈值（约 48.7°，舞蹈峰值约 31°；设为 0 关闭）
+      gyro_bias: [0.0, 0.0, 0.0]      # 静态陀螺零偏回退值 (auto_zero_gyro_bias 生效时自动被站稳均值替代)
+      max_tilt_rad: 0.85              # 倾角安全保护阈值（约 48.7°，舞蹈峰值约 31°；设为 0 关闭）
     diag_conf:
       enabled: True             # 自动记录 50 Hz 诊断 CSV（无锁环形缓冲 + 后台写盘，不阻塞 1000 Hz RT 控制线程）
       output_dir: ./log         # 相对运行目录（在 build/ 下运行即写到 build/log/）

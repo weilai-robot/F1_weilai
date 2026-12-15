@@ -42,12 +42,14 @@ class PartyMimicController : public ControllerBase {
 
  private:
   static constexpr size_t kMaxDiagJoints = 32;
-  static constexpr size_t kDiagRingCapacity = 256;  // ~5.1 s @ 50 Hz, zero-alloc on RT thread
-  static constexpr size_t kLevelBufCapacity = 200;  // ~0.2 s @ 1000 Hz stationary accel window
+  static constexpr size_t kDiagRingCapacity = 256;   // ~5.1 s @ 50 Hz, zero-alloc on RT thread
+  static constexpr size_t kCalibBufCapacity = 200;   // 200 settled stationary frames in stand mode
 
-  struct LevelSample {
+  struct CalibSample {
     int64_t steady_ns = 0;
-    party_mimic::Vec3d u_world{0.0, 0.0, 1.0};
+    party_mimic::Vec3d raw_w{0.0, 0.0, 0.0};
+    party_mimic::Vec3d raw_a{0.0, 0.0, 9.81};
+    party_mimic::Vec4d raw_q{1.0, 0.0, 0.0, 0.0};
   };
 
   struct DiagFrame {
@@ -87,8 +89,10 @@ class PartyMimicController : public ControllerBase {
   };
 
   void LoadModel();
-  bool UpdateStateEstimation(bool apply_level = true);
-  void InitWorldLevelFromStationaryAccel();
+  bool UpdateStateEstimation(bool apply_imu_filter = true, bool step_cf = false);
+  void InitImuCalibrationFromStationary();
+  void StepComplementaryFilter(const party_mimic::Vec3d& w_corr, const party_mimic::Vec3d& raw_a,
+                               double dt_s);
   void ComputeActions();
 
   void StartLoggingWorker();
@@ -112,8 +116,18 @@ class PartyMimicController : public ControllerBase {
     bool use_torso_imu = false;  // true: body DCU IMU -> lumbar FK to pelvis; false: pelvis IMU
     bool compensate_gyro = true; // subtract lumbar relative angular velocity from torso gyro
     bool auto_level_from_accel = false;     // align world +Z to stationary gravity on entry
+    bool auto_zero_gyro_bias = false;       // estimate gyro bias from settled stand window
+    double auto_gyro_bias_max = 0.08;       // rad/s safety cap for auto gyro bias (~4.6 deg/s)
+    bool use_complementary_filter = false;  // gyro + accel-gated SO(3) tilt filter (replaces DCU R/P)
+    double cf_kp = 0.25;                    // rad/s gentle tilt correction gain (tau ~ 4s)
+    double cf_acc_dev_low = 0.05;           // |a|-g_ref relative deviation full-trust threshold
+    double cf_acc_dev_high = 0.20;          // |a|-g_ref relative deviation zero-trust cutoff
+    double cf_gyro_gate_low = 0.5;          // rad/s gyro norm full-trust threshold
+    double cf_gyro_gate_high = 1.5;         // rad/s gyro norm zero-trust cutoff
+    double stand_settle_delay_s = 2.0;      // ignore zero->stand transition wobble before sampling
+    int stand_quiet_streak_samples = 300;   // consecutive quiet samples required before buffering 200
     double auto_level_max_tilt_rad = 0.35;  // ~20 deg safety cap for auto-level
-    double auto_level_max_gyro = 0.15;      // rad/s stationary gate for buffer accumulation
+    double auto_level_max_gyro = 0.08;      // rad/s stationary gate (accommodates +-0.03 gyro bias)
     party_mimic::Vec3d mount_rpy_deg{0.0, 0.0, 0.0};  // optional static mounting bias correction
     party_mimic::Vec4d q_mount_corr{1.0, 0.0, 0.0, 0.0};
     bool has_mount_corr = false;
@@ -232,14 +246,28 @@ class PartyMimicController : public ControllerBase {
   std::vector<digital_lp_filter<double>> low_pass_filters_;
   std::atomic_bool is_first_frame_{true};
 
-  // Stationary gravity-up buffer for world-frame auto-leveling (only touched before frame 0)
-  std::mutex level_buf_mutex_;
-  std::array<LevelSample, kLevelBufCapacity> level_buf_{};
-  size_t level_buf_head_ = 0;
-  size_t level_buf_count_ = 0;
+  // Post-settle stationary IMU calibration buffer (gyro zeroing + horizontal gravity init)
+  std::mutex calib_buf_mutex_;
+  std::array<CalibSample, kCalibBufCapacity> calib_buf_{};
+  size_t calib_buf_head_ = 0;
+  size_t calib_buf_count_ = 0;
+  bool seen_system_state_ = false;
+  bool in_stand_mode_ = false;
+  int64_t stand_enter_steady_ns_ = 0;
+  int calib_quiet_streak_ = 0;
+  bool has_prev_calib_imu_ = false;
+  party_mimic::Vec3d prev_calib_w_{0.0, 0.0, 0.0};
+  party_mimic::Vec3d prev_calib_a_{0.0, 0.0, 9.81};
+
+  // Active calibration & complementary filter state (touched on RT control thread)
+  party_mimic::Vec3d effective_gyro_bias_{0.0, 0.0, 0.0};
   party_mimic::Vec4d q_world_level_{1.0, 0.0, 0.0, 0.0};
   double world_level_tilt_deg_ = 0.0;
   int world_level_samples_ = 0;
+  bool cf_initialized_ = false;
+  party_mimic::Vec4d q_cf_{1.0, 0.0, 0.0, 0.0};
+  double cf_g_ref_ = 9.81;
+  int64_t cf_last_steady_ns_ = 0;
 
   // Non-blocking background diagnostic CSV writer (SPSC ring buffer)
   std::array<DiagFrame, kDiagRingCapacity> diag_ring_{};

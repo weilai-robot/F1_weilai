@@ -15,6 +15,7 @@ using VecXd = std::vector<double>;
 // ---- Rotation utilities (matching partymimic/rotations.py & f1_deploy_inputs.py) ----
 Vec4d QuatNormalize(const Vec4d& q_wxyz);
 Vec4d QuatMul(const Vec4d& a_wxyz, const Vec4d& b_wxyz);
+Vec4d QuatExp(const Vec3d& rot_vec_rad);
 Mat3d QuatToMat(const Vec4d& q_wxyz);
 Vec4d MatToQuat(const Mat3d& R);
 double YawFromQuat(const Vec4d& q_wxyz);
