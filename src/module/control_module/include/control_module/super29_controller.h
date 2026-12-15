@@ -29,6 +29,9 @@ class Super29Controller final : public ControllerBase {
   void SetActuatorCommand(std::shared_ptr<const my_ros2_proto::msg::JointCommand> command);
   void SetActuatorState(std::shared_ptr<const sensor_msgs::msg::JointState> state);
   void SetAutomaticForward(std::optional<double> forward) { automatic_forward_ = forward; }
+  void SetAutomaticForwardAccelSeconds(double accel_seconds) {
+    rt_accel_seconds_ = accel_seconds;
+  }
   bool ReadyForRtWalk() const {
     return started_ && fault_ == Fault::None && handover_tick_ >= handover_steps_;
   }
@@ -73,6 +76,7 @@ class Super29Controller final : public ControllerBase {
   std::array<double, 3> imu_gyro_{}, imu_accel_{};
   std::array<double, 3> command_{}, command_min_{}, command_max_{}, command_slew_{};
   std::optional<double> automatic_forward_;
+  double rt_accel_seconds_{1.2};  // RT 起步加速时长 [s]，范围 [0.0, 2.0]（<=0 表示无斜坡瞬时阶跃）
   Super29Observation history_;
   Super29Observation::Input input_{};
   my_ros2_proto::msg::JointCommand previous_, output_;

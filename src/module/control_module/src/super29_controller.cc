@@ -472,14 +472,26 @@ void Super29Controller::QueueInference(Clock::time_point now) {
     requested.fill(0.0);
   }
   for (std::size_t i = 0; i < command_.size(); ++i) {
-    // 摇杆控制严格保持 command_conf.min/max 限幅不变；
-    // RT 定时行走的 vx 直接按 YAML 的 rt_walk_conf.forward_speed 生效（仅受策略安全边界兜底）。
+    // 摇杆控制严格保持 command_conf.min/max 限幅与 slew_per_second 不变；
+    // RT 定时行走的 vx 直接按 YAML 的 rt_walk_conf.forward_speed 与 accel_seconds 生效。
     const double lo =
         (use_automatic_forward && i == 0) ? Super29RtWalk::kMinForwardSpeedMps : command_min_[i];
     const double hi =
         (use_automatic_forward && i == 0) ? Super29RtWalk::kMaxForwardSpeedMps : command_max_[i];
     const double target = std::clamp(requested[i], lo, hi);
-    command_[i] = MoveTowards(command_[i], target, command_slew_[i] / kPolicyHz);
+    if (use_automatic_forward && i == 0 && std::abs(target) > std::abs(command_[0]) &&
+        (command_[0] == 0.0 || target * command_[0] >= 0.0)) {
+      // RT 起步加速阶段：按 accel_seconds [0.0, 2.0] s 从 0 线性加速到目标速度（0 s 瞬时阶跃）；
+      // 减速回零阶段仍走 command_slew_[0] 平滑刹车，防止快起步参数引起急刹前扑。
+      if (rt_accel_seconds_ <= 0.0) {
+        command_[0] = target;
+      } else {
+        const double max_step = std::abs(target) / (rt_accel_seconds_ * kPolicyHz);
+        command_[0] = MoveTowards(command_[0], target, max_step);
+      }
+    } else {
+      command_[i] = MoveTowards(command_[i], target, command_slew_[i] / kPolicyHz);
+    }
   }
 
   Super29Observation::Frame frame;
