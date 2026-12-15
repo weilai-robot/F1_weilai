@@ -52,7 +52,7 @@ class Super29RtWalk {
     double forward_seconds{5.0};
     double settle_seconds{8.0};
     double forward_speed_mps{0.60};
-    double accel_seconds{1.2};  // RT 起步加速到 forward_speed 的时长 [s]，范围 [0.0, 2.0]（0 为瞬时阶跃）
+    double accel_seconds{0.0};  // RT 起步加速到 forward_speed 的时长 [s]，范围 [0.0, 2.0]（0 为瞬时阶跃）
     bool auto_return_stand{false};
   };
 

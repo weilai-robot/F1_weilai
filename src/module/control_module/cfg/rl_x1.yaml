@@ -12,7 +12,7 @@ rt_walk_conf:
   forward_seconds: 5.0         # 定时行走持续时长 [s]；代码要求 >= 0.0（含起步加速时间，建议 >= 2.0）
   settle_seconds: 8.0          # 行走后零速停稳时长 [s]；代码要求 >= 0.0（减速+收敛建议 >= 3.0，常用 5.0~8.0）
   forward_speed: 0.60          # RT 行走目标速度 [m/s]；代码硬限 [-0.70, 1.10]（正前进/负后退/0原站，独立于摇杆限幅；真机常用 0.50~0.80）
-  accel_seconds: 1.2           # RT 起步加速时长 [s]；代码硬限 [0.0, 2.0]（0 为瞬时阶跃，默认 1.2；仅作用于起步加速，减速回零仍按 command_conf.slew_per_second 平滑刹车）
+  accel_seconds: 0.0           # RT 起步加速时长 [s]；代码硬限 [0.0, 2.0]（0 为瞬时阶跃，当前 0.0；仅作用于起步加速，减速回零仍按 command_conf.slew_per_second 平滑刹车）
   auto_return_stand: false     # 停稳后是否自动切回开环 stand；取值 true/false（真机建议 false：保持 super_29 主动平衡，按 A 手动回 stand）
 sub_imu_data_name: /imu/data            # IMU数据
 sub_joint_state_name: /joint_states     # 关节数据
@@ -331,15 +331,12 @@ controllers:
         - right_ankle_roll_joint
 
   super_29:
-    # 一行切换策略版本（可选 "4.2" / "4.41s" / "SL46-40k" / "S46-50k" / "5.1"，修改后重启生效，无需重新编译）
+    # 一行切换策略版本（可选 "4.2" / "SL46-40k" / "S46-50k" / "5.1"，修改后重启生效，无需重新编译）
     active_model: "SL46-40k"
     models:
       "4.2":
         params_file: cfg/control_module/policy/super_29/v4.2/params.yaml
         policy_file: cfg/control_module/policy/super_29/v4.2/super_29.onnx
-      "4.41s":
-        params_file: cfg/control_module/policy/super_29/v4.41s/params.yaml
-        policy_file: cfg/control_module/policy/super_29/v4.41s/super_29.onnx
       "SL46-40k":
         params_file: cfg/control_module/policy/super_29/sl46_40k/params.yaml
         policy_file: cfg/control_module/policy/super_29/sl46_40k/super_29.onnx

@@ -76,7 +76,7 @@ class Super29Controller final : public ControllerBase {
   std::array<double, 3> imu_gyro_{}, imu_accel_{};
   std::array<double, 3> command_{}, command_min_{}, command_max_{}, command_slew_{};
   std::optional<double> automatic_forward_;
-  double rt_accel_seconds_{1.2};  // RT 起步加速时长 [s]，范围 [0.0, 2.0]（<=0 表示无斜坡瞬时阶跃）
+  double rt_accel_seconds_{0.0};  // RT 起步加速时长 [s]，范围 [0.0, 2.0]（<=0 表示无斜坡瞬时阶跃）
   Super29Observation history_;
   Super29Observation::Input input_{};
   my_ros2_proto::msg::JointCommand previous_, output_;
