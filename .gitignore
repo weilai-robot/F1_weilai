@@ -11,3 +11,6 @@ src/module/dcu_driver_module/cfg/dcu_x1_imu_only.yaml
 
 # 二进制观测回放数据过大，不入库
 test_log/**/bin/
+
+# Robot test logs remain local only
+/test_log/

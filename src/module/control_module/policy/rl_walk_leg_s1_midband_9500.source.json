@@ -1,0 +1,79 @@
+{
+  "label": "s1_midband_9500",
+  "source": "TASK_20261215_205",
+  "recipe": "s1_midband_100hz",
+  "training_code_commit": "b388851d09c39a35f70bdbdad1e410892dfdef41",
+  "checkpoint_iteration": 2000,
+  "cumulative_updates": 9500,
+  "checkpoint_sha256": "ccca50ce3844ac17373433421533ad4caf496d54028b3fa21be9fbdaaf0af10d",
+  "onnx_sha256": "99f5599c387e22a9de865245689d1b2b61d84805d73ad26b6b6117c40acd049e",
+  "parent": {
+    "source_task": "TASK_20261211_218",
+    "iteration": 1500,
+    "cumulative_updates": 7500,
+    "sha256": "486417b8a72c9c4616ba05ee26a6d2c254ca840b2cba0989e63de7dee6f132a5"
+  },
+  "training": {
+    "action_delay_ms": [
+      12,
+      25
+    ],
+    "feedback_delay_ms": [
+      8,
+      25
+    ],
+    "delivery_tau_s": 0.007,
+    "nominal_identification": true,
+    "lin_vel_x": [
+      0.1,
+      0.4
+    ],
+    "swing_foot_window": [
+      0.02,
+      0.04
+    ],
+    "heading_command": false,
+    "yaw_hold": true,
+    "cycle_time_s": 0.7,
+    "ankle_target_limiter_enabled": false
+  },
+  "identification_sha256": "54cc440d241438e094b7b58ccbdd06dd9e3d93c4bc7fdefa2a94089471da3b1b",
+  "control": {
+    "joint_order_per_leg": [
+      "hip_pitch_joint",
+      "hip_roll_joint",
+      "hip_yaw_joint",
+      "knee_pitch_joint",
+      "ankle_pitch_joint",
+      "ankle_roll_joint"
+    ],
+    "stiffness_per_leg": [
+      70.0,
+      70.0,
+      90.0,
+      90.0,
+      60.0,
+      45.0
+    ],
+    "damping_per_leg": [
+      9.5,
+      9.0,
+      4.2,
+      7.0,
+      4.3,
+      2.3
+    ]
+  },
+  "integration_validation": {
+    "onnx_checker": "passed",
+    "pytorch_onnx_parity": "passed",
+    "simulator_replay": "existing S1 acceptance reviewed; not rerun for deployment integration",
+    "robot_validation": "pending_user_robot_test"
+  },
+  "metadata_source": "Sidecar reconstructed after GM download of TASK_20261215_074 model_1000 (S1-midband part 1); GM uploads model_*.pt only. Recipe extras from the same s1_midband stage2_from_t218_configs.",
+  "source_task_chain": [
+    "TASK_20261215_074",
+    "TASK_20261215_205"
+  ],
+  "acceptance_caveat": "S1 did not meet all original acceptance gates; source results retained under f1-100hz-monitor/s1s2-ab-20261215."
+}

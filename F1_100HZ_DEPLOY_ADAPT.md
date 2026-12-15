@@ -2,59 +2,32 @@
 
 本分支基于 `origin/main`（`9b20ca6`）合入 50 Hz 的特性（`origin/F1_X1method_50hz` = `d546ea4`：X 键 constant/gear、站立→行走过渡、walk_diag CSV、data_file_logger），并把 `rl_walk_leg` 改造为 **100 Hz** 模型部署：10 ms 推理、66 帧历史按 20 ms 抽取、模型可整块注释切换的 ONNX+增益配置。
 
-## 1. 模型与权重
+## 1. 当前模型
 
-| YAML 块 | 任务 | iteration | ONNX 文件 | 权重 sha256 | 增益路线 |
-|---|---|---|---|---|---|
-| `r11_6000` | TASK_20261125_569 | 6000 | `rl_walk_leg_r11_6000.onnx` | `f0303537…e58c004` | 辨识前 |
-| `r13_1500` | TASK_20261127_171 | 1500 | `rl_walk_leg_r13_1500.onnx` | `f9122f62…74cba994` | 辨识后 |
-| `r13_2000` | TASK_20261127_171 | 2000 | `rl_walk_leg_r13_2000.onnx` | `50833d48…9b126452` | 辨识后 |
-| `r14_6000` | TASK_20261130_115 | 6000 | `rl_walk_leg_r14_6000.onnx` | `161226c5…2097eb318` | 辨识后 |
-| `r15_A_8500` | TASK_20261203_1144 | 2500（r14 6000 + 2500） | `rl_walk_leg_r15_A_8500.onnx` | `afe27b62…4840ef21` | 辨识后，A 组并联踝限幅 |
-| `r18_7500` | exp-20261207-002 | 1500（r14 6000 + 1500） | `rl_walk_leg_r18_7500.onnx` | `3764ea7c…b446f0` | 辨识后，R18 低抬脚 |
-| `t361_9500` | TASK_20261211_361 | 2000（T218 7500 + 2000 = 9500） | `rl_walk_leg_t361_9500.onnx` | `844c3225cc10f099f92538955fc1f48e54a907e9d3694ebbe3b9ce0ffc5f75d9` | 辨识后 |
-| `t218_lag25_9500` | server_stage2_from_t218_lag25_20261211 | 2000（T218 7500 + 2000 = 9500） | `rl_walk_leg_t218_lag25_9500.onnx` | `b6891e2f1f80c0b1e3e83ed7fddd48967d34c4574e8b08c435d405d5bb084d9e` | 辨识后 |
+| 模型 | 来源任务 | 累计训练轮数 | 模型文件 |
+|---|---|---|---|
+| s1_midband_9500（默认） | TASK_20261215_074 → TASK_20261215_205 | 9500 | rl_walk_leg_s1_midband_9500.onnx |
+| t361_9500（对照） | TASK_20261211_361 | 9500 | rl_walk_leg_t361_9500.onnx |
 
-- 导出方式：`ActorCriticF1Equivariant.act_inference()`（含镜像对偶平均）整体入图，固定 batch 1，`input float32[1,3102]`（66 帧 × 47，最旧帧在前）、`output float32[1,12]`、opset 11。脚本：`tools/onnx_export/export_f1_equivariant_onnx.py`。
-- 数值对齐（PyTorch vs onnxruntime 1.23.2，34 组输入含全零/±100 边界）：最大绝对差 9.2e-5 ~ 1.8e-4，对应缩放相对差 ≤2e-5；每份 ONNX 旁有 `.export.json` 记录。
-- T361 / lag25 本次导出分别验证 35 组输入，最大绝对差为 `0.0001068115234375` / `0.000152587890625`；来源：对应 `.export.json` 的 `verify_samples` / `max_abs_diff_torch_vs_onnx` 字段。
-- 血缘提醒：`r13_1500/2000` 属 TASK_20261127_171（该任务余额中断在 3400），其 sidecar 为事后重建、`parent: null`；r13 正式验收权重是 TASK_20261127_488，不在本部署配置内。r11 为辨识前物理模型（`identification_sha256: null`）。
+S1 与 T361 均由 T218 的累计 7500 轮基座续训 2000 轮。S1 训练延迟为动作 [12,25] ms、关节反馈 [8,25] ms，T361 为 [5,30]/[0,30] ms。两者训练踝滤波时间常数均为 7 ms，周期均为 0.7 s。
 
-## 2. 增益与姿态
+ONNX 通过 ActorCriticF1Equivariant.act_inference 导出，包含镜像对偶平均。输入为 input float32[1,3102]，输出为 output float32[1,12]，opset 为 11。每个模型旁的 .export.json 记录完整哈希与导出验证结果，.source.json 记录来源。
 
-顺序：`hip_pitch / hip_roll / hip_yaw / knee_pitch / ankle_pitch / ankle_roll`（左右同值，写入 YAML 时各重复两遍）。
+S1 的 .export.json 中 verify_samples 为 35，max_abs_diff_torch_vs_onnx 为 0.0001068115234375。其来源元数据由同代码配方和 GM 任务记录重建，已在 .source.json 中注明。S1 尚未通过全部原定仿真验收门槛，真机验证待用户执行。
 
-| 路线 | Kp | Kd |
-|---|---|---|
-| 辨识前（r11） | `[65, 88, 100, 81, 40, 100]` | `[6.5, 6.5, 13, 6.5, 1.5, 5.5]` |
-| 辨识后（r13/r14/r15 A/r18/T361/lag25） | `[70, 70, 90, 90, 60, 45]` | `[9.5, 9.0, 4.2, 7.0, 4.3, 2.3]` |
+## 2. 增益与控制
 
-`init_state = [-0.28649936, 0, 0, 0.49, -0.20350064, 0]`（各模型共用）；`action_scale 0.5`；obs_scales lin 2 / ang 1 / dof_pos 1 / dof_vel 0.05 / quat 1；`cycle_time 0.7`；`cmd_threshold 0.05`；clip 100/100。
+左右每腿关节顺序均为 hip_pitch、hip_roll、hip_yaw、knee_pitch、ankle_pitch、ankle_roll。
 
-## 3. 切换方法
+- Kp 为 [70,70,90,90,60,45]。
+- Kd 为 [9.5,9.0,4.2,7.0,4.3,2.3]。
+- cycle_time 为 0.7 s，decimation 为 10，history_stride 为 2。
 
-`src/module/control_module/cfg/rl_x1.yaml`（及 `rl_x1_sim.yaml`）的 `rl_walk_leg` 下有模型块，**整块注释切换**：
+部署软件 LPF 与联合目标角限幅沿用现有配置。训练滤波和 yaw_hold 设置不自动映射为部署开关。
 
-```yaml
-    # --- 组 1: r11_6000（辨识前增益） ---
-    # model_label: r11_6000
-    # policy_file: cfg/control_module/policy/rl_walk_leg_r11_6000.onnx
-    # stiffness: ...
-    ...
-    # --- 组 9: t361_9500（GM T361） ---
-    model_label: t361_9500
-    policy_file: cfg/control_module/policy/rl_walk_leg_t361_9500.onnx
-    stiffness: ...
-    damping: ...
-```
+## 3. 模型切换
 
-启用哪组就把该组四行取消注释、把当前组注释掉；安装后 cfg 位于 `build/install/bin/cfg/control_module/`。离线验收可用 `tools/offline_replay/set_model.py --yaml <cfg> --model r14_6000` 自动切换（只改写未注释的有效行）。
-
-真机与仿真配置当前均默认 `t361_9500`；`t218_lag25_9500` 为同父模型的服务器对照。两者均来自 T218 的 7500 累计轮，新增 2000 轮，累计 9500，不能与旧 `stage1_v2_9000` / `stage2_v2_11500` 混淆。可整块切换组 9/10，或运行 `python tools/offline_replay/set_model.py --yaml src/module/control_module/cfg/rl_x1.yaml --model t218_lag25_9500`（仿真配置需单独切换）。
-
-本次集成保持原部署设置：真机目标角联合投影关闭、两路软件 LPF 关闭；仿真投影仅对 `r15_A_8500` 生效。训练中的 7 ms 踝滞后不代表本次开启部署 LPF，训练 `yaw_hold=True` 也不代表本次增加部署航向注入。两模型的唯一训练配置差异为动作/反馈延迟上界 30 ms 与 25 ms。
-
-来源与验证：每个新 ONNX 的 `.source.json` 记录父模型、累计轮数、训练提交、延迟及 SHA256；`.export.json` 记录 ONNX 检查及 PyTorch 数值对齐结果。lag25 保留原始 runner sidecar；T361 原始 sidecar 未由 GM 提供，来源使用 GM 任务绑定与固定提交配方。本次只核对权重、导出与配置，不代表已通过仿真五门或真机验收。
+真机 rl_x1.yaml 和仿真 rl_x1_sim.yaml 均默认启用 s1_midband_9500，保留 T361 注释块。可整块切换，或使用现有 tools/offline_replay/set_model.py 选择器，传入 --yaml 和 --model s1_midband_9500 或 --model t361_9500。两份 YAML 需分别切换。
 
 ## 4. 100 Hz 时序与历史取帧
 
