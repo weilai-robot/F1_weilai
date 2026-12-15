@@ -331,7 +331,7 @@ controllers:
         - right_ankle_roll_joint
 
   super_29:
-    # 一行切换策略版本（可选 "4.2" / "4.41s" / "WS-40k" / "WSL-40k" / "SL46-40k" / "S46-50k"，修改后重启生效，无需重新编译）
+    # 一行切换策略版本（可选 "4.2" / "4.41s" / "SL46-40k" / "S46-50k" / "5.1"，修改后重启生效，无需重新编译）
     active_model: "SL46-40k"
     models:
       "4.2":
@@ -340,18 +340,15 @@ controllers:
       "4.41s":
         params_file: cfg/control_module/policy/super_29/v4.41s/params.yaml
         policy_file: cfg/control_module/policy/super_29/v4.41s/super_29.onnx
-      "WS-40k":
-        params_file: cfg/control_module/policy/super_29/ws_40k/params.yaml
-        policy_file: cfg/control_module/policy/super_29/ws_40k/super_29.onnx
-      "WSL-40k":
-        params_file: cfg/control_module/policy/super_29/wsl_40k/params.yaml
-        policy_file: cfg/control_module/policy/super_29/wsl_40k/super_29.onnx
       "SL46-40k":
         params_file: cfg/control_module/policy/super_29/sl46_40k/params.yaml
         policy_file: cfg/control_module/policy/super_29/sl46_40k/super_29.onnx
       "S46-50k":
         params_file: cfg/control_module/policy/super_29/s46_50k/params.yaml
         policy_file: cfg/control_module/policy/super_29/s46_50k/super_29.onnx
+      "5.1":
+        params_file: cfg/control_module/policy/super_29/v5.1/params.yaml
+        policy_file: cfg/control_module/policy/super_29/v5.1/super_29.onnx
     handover_seconds: 0.2
     feedback_timeout_ms: 100
     imu_conf:
