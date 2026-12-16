@@ -358,6 +358,8 @@ controllers:
       roll_max: 0.30
       consecutive_limit: 40
       check_at_policy_rate: False
+    ankle_safety_conf:
+      enabled: False
     step_conf:
       decimation: 20
       handover_duration_s: 0.2

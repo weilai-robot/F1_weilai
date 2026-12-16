@@ -145,6 +145,17 @@ class PartyMimicController : public ControllerBase {
     bool check_at_policy_rate = false;  // false: 1000Hz tick; true: 50Hz policy tick
   } lumbar_safety_conf_;
 
+  struct AnkleSafetyConf {
+    bool enabled = false;
+    double roll_coef = 0.68;  // F1 ankle_trans_f1_new.yaml diamond slope (err <= 0.8 deg)
+    double lo_soft = -0.49;   // passthrough inside [lo_soft, hi_soft]
+    double hi_soft = 0.53;
+    double lo_hard = -0.53;   // full outward torque cutoff (0.02-0.03 rad inside [-0.55, +0.59] FK)
+    double hi_hard = 0.57;
+    double k_wall = 120.0;    // N*m/rad restorative stiffness outside soft boundary
+    double d_wall = 6.0;      // N*m*s/rad outward-velocity damping outside soft boundary
+  } ankle_safety_conf_;
+
   struct DiagConf {
     bool enabled = false;
     std::string output_dir = "./log";
@@ -183,6 +194,11 @@ class PartyMimicController : public ControllerBase {
   int lumbar_yaw_idx_ = -1;
   int lumbar_roll_idx_ = -1;
   int lumbar_pitch_idx_ = -1;
+  // Parallel ankle indices for F1 diamond FK boundary soft guard
+  int left_ankle_pitch_idx_ = -1;
+  int left_ankle_roll_idx_ = -1;
+  int right_ankle_pitch_idx_ = -1;
+  int right_ankle_roll_idx_ = -1;
 
   // ONNX Runtime state
   std::unique_ptr<Ort::Env> onnx_env_;

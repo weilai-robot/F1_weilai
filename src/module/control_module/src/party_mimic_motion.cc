@@ -550,6 +550,50 @@ void CompensateTorsoImuToPelvis(const Vec4d& q_w_torso_wxyz, const Vec3d& w_tors
   }
 }
 
+bool ApplyAnkleDiamondGuard(double q_pitch, double q_roll, double dq_pitch, double dq_roll,
+                            double roll_coef, double lo_soft, double hi_soft, double lo_hard,
+                            double hi_hard, double k_wall, double d_wall, double& tau_pitch,
+                            double& tau_roll) {
+  const double k = std::abs(roll_coef);
+  const double n2 = 1.0 + k * k;
+  const double hi_span = std::max(1e-4, hi_hard - hi_soft);
+  const double lo_span = std::max(1e-4, lo_soft - lo_hard);
+  bool active = false;
+
+  for (const double s : {+k, -k}) {
+    const double c = q_pitch + s * q_roll;
+    const double dc = dq_pitch + s * dq_roll;
+    if (c > hi_soft) {
+      active = true;
+      const double pen = c - hi_soft;
+      const double u = std::clamp(pen / hi_span, 0.0, 1.0);
+      const double tau_n = tau_pitch + s * tau_roll;
+      if (tau_n > 0.0) {
+        const double cut = u * (tau_n / n2);
+        tau_pitch -= cut;
+        tau_roll -= cut * s;
+      }
+      const double f_wall = k_wall * pen + d_wall * std::max(0.0, dc);
+      tau_pitch -= f_wall / n2;
+      tau_roll -= (f_wall * s) / n2;
+    } else if (c < lo_soft) {
+      active = true;
+      const double pen = lo_soft - c;
+      const double u = std::clamp(pen / lo_span, 0.0, 1.0);
+      const double tau_n = tau_pitch + s * tau_roll;
+      if (tau_n < 0.0) {
+        const double cut = u * (tau_n / n2);
+        tau_pitch -= cut;
+        tau_roll -= cut * s;
+      }
+      const double f_wall = k_wall * pen + d_wall * std::max(0.0, -dc);
+      tau_pitch += f_wall / n2;
+      tau_roll += (f_wall * s) / n2;
+    }
+  }
+  return active;
+}
+
 // ---- Motion loader ----
 
 MotionClip LoadMotionNpz(const std::string& npz_path,

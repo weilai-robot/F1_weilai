@@ -238,6 +238,10 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
   lumbar_yaw_idx_ = FindJointIndex(joint_names_, "lumbar_yaw_joint");
   lumbar_roll_idx_ = FindJointIndex(joint_names_, "lumbar_roll_joint");
   lumbar_pitch_idx_ = FindJointIndex(joint_names_, "lumbar_pitch_joint");
+  left_ankle_pitch_idx_ = FindJointIndex(joint_names_, "left_ankle_pitch_joint");
+  left_ankle_roll_idx_ = FindJointIndex(joint_names_, "left_ankle_roll_joint");
+  right_ankle_pitch_idx_ = FindJointIndex(joint_names_, "right_ankle_pitch_joint");
+  right_ankle_roll_idx_ = FindJointIndex(joint_names_, "right_ankle_roll_joint");
   if (imu_conf_.use_torso_imu &&
       (lumbar_yaw_idx_ < 0 || lumbar_roll_idx_ < 0 || lumbar_pitch_idx_ < 0)) {
     throw std::runtime_error(
@@ -268,6 +272,33 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
       if (lumbar_safety_conf_.pitch_min >= lumbar_safety_conf_.pitch_max ||
           lumbar_safety_conf_.roll_min >= lumbar_safety_conf_.roll_max) {
         throw std::runtime_error("PartyMimicController: invalid lumbar_safety_conf min/max range");
+      }
+    }
+  }
+
+  // Parallel ankle diamond FK boundary soft barrier (prevents AnkleParallelTransmission FK fault)
+  if (cfg_node["ankle_safety_conf"]) {
+    const auto& asc = cfg_node["ankle_safety_conf"];
+    if (asc["enabled"]) ankle_safety_conf_.enabled = asc["enabled"].as<bool>();
+    if (asc["roll_coef"]) ankle_safety_conf_.roll_coef = std::abs(asc["roll_coef"].as<double>());
+    if (asc["lo_soft"]) ankle_safety_conf_.lo_soft = asc["lo_soft"].as<double>();
+    if (asc["hi_soft"]) ankle_safety_conf_.hi_soft = asc["hi_soft"].as<double>();
+    if (asc["lo_hard"]) ankle_safety_conf_.lo_hard = asc["lo_hard"].as<double>();
+    if (asc["hi_hard"]) ankle_safety_conf_.hi_hard = asc["hi_hard"].as<double>();
+    if (asc["k_wall"]) ankle_safety_conf_.k_wall = std::max(0.0, asc["k_wall"].as<double>());
+    if (asc["d_wall"]) ankle_safety_conf_.d_wall = std::max(0.0, asc["d_wall"].as<double>());
+    if (ankle_safety_conf_.enabled) {
+      if (left_ankle_pitch_idx_ < 0 || left_ankle_roll_idx_ < 0 || right_ankle_pitch_idx_ < 0 ||
+          right_ankle_roll_idx_ < 0) {
+        throw std::runtime_error(
+            "PartyMimicController: ankle_safety_conf requires left/right ankle pitch & roll");
+      }
+      if (ankle_safety_conf_.lo_hard >= ankle_safety_conf_.lo_soft ||
+          ankle_safety_conf_.lo_soft >= ankle_safety_conf_.hi_soft ||
+          ankle_safety_conf_.hi_soft >= ankle_safety_conf_.hi_hard) {
+        throw std::runtime_error(
+            "PartyMimicController: invalid ankle_safety_conf ordering (lo_hard < lo_soft < "
+            "hi_soft < hi_hard)");
       }
     }
   }
@@ -331,6 +362,7 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
       "auto_gyro_zero={}, cf={} [kp={:.2f}], stand_settle={:.1f}s+{}f, "
       "mount_rpy=[{:.2f},{:.2f},{:.2f}]), align_yaw={}, lead_in={}f, return_stand={}f, lpf={}, "
       "lumbar_limit_guard={} (pitch=[{:.3f},{:.3f}], roll=[{:.3f},{:.3f}], N={}), "
+      "ankle_diamond_guard={} (k={:.2f}, soft=[{:.2f},{:.2f}], hard=[{:.2f},{:.2f}]), "
       "diag_csv={} (dir='{}', max={}s)",
       onnx_conf_.policy_file, onnx_conf_.motion_file, raw_clip_.num_frames, raw_clip_.fps,
       num_joints_, history_steps_, goal_frames_, step_conf_.decimation,
@@ -341,8 +373,10 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
       imu_conf_.mount_rpy_deg[2], align_cfg_.align_yaw, align_cfg_.lead_in_frames,
       align_cfg_.return_to_stand_frames, lpf_conf_.enabled, lumbar_safety_conf_.enabled,
       lumbar_safety_conf_.pitch_min, lumbar_safety_conf_.pitch_max, lumbar_safety_conf_.roll_min,
-      lumbar_safety_conf_.roll_max, lumbar_safety_conf_.consecutive_limit, diag_conf_.enabled,
-      diag_conf_.output_dir, diag_conf_.max_duration_s);
+      lumbar_safety_conf_.roll_max, lumbar_safety_conf_.consecutive_limit,
+      ankle_safety_conf_.enabled, ankle_safety_conf_.roll_coef, ankle_safety_conf_.lo_soft,
+      ankle_safety_conf_.hi_soft, ankle_safety_conf_.lo_hard, ankle_safety_conf_.hi_hard,
+      diag_conf_.enabled, diag_conf_.output_dir, diag_conf_.max_duration_s);
 }
 
 void PartyMimicController::LoadModel() {
@@ -1487,6 +1521,21 @@ my_ros2_proto::msg::JointCommand PartyMimicController::GetJointCmdData() {
         joint_cmd.stiffness[ui] = 0.0;
         joint_cmd.damping[ui] = 0.0;
       }
+    }
+  }
+  if (ankle_safety_conf_.enabled) {
+    const std::array<std::pair<int, int>, 2> pairs{
+        {{left_ankle_pitch_idx_, left_ankle_roll_idx_},
+         {right_ankle_pitch_idx_, right_ankle_roll_idx_}}};
+    for (const auto& [ip, ir] : pairs) {
+      const size_t up = static_cast<size_t>(ip);
+      const size_t ur = static_cast<size_t>(ir);
+      party_mimic::ApplyAnkleDiamondGuard(
+          propri_.joint_pos[up], propri_.joint_pos[ur], propri_.joint_vel[up],
+          propri_.joint_vel[ur], ankle_safety_conf_.roll_coef, ankle_safety_conf_.lo_soft,
+          ankle_safety_conf_.hi_soft, ankle_safety_conf_.lo_hard, ankle_safety_conf_.hi_hard,
+          ankle_safety_conf_.k_wall, ankle_safety_conf_.d_wall, joint_cmd.effort[up],
+          joint_cmd.effort[ur]);
     }
   }
   EnqueuePendingDiagFrame(joint_cmd, pos_des_arr);

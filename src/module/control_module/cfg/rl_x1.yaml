@@ -367,6 +367,15 @@ controllers:
       roll_max: 0.30             # 实测硬限位 +0.3173，留约 0.017 rad 安全余量（指令钳位仍保持 +0.28）
       consecutive_limit: 40      # 实测 lumbar pitch/roll 连续 40 次(40ms@1000Hz)达到限位 -> 全机清零下力矩
       check_at_policy_rate: False # False=1000Hz(40ms); True=50Hz(800ms)
+    ankle_safety_conf:
+      enabled: True              # 并联踝 FK 菱形边界单向软保护（防撞穿 ankle_trans_f1_new.yaml 触发驱动锁死断电）
+      roll_coef: 0.68            # 菱形斜率 p ± 0.68*r（拟合真机 FK 表误差 <=0.8°）
+      lo_soft: -0.49             # [-0.49, +0.53] 内 100% 透传不干预正常跳舞力矩
+      hi_soft: 0.53
+      lo_hard: -0.53             # 到达 [-0.53, +0.57] 时向外推力矩清零（仍距真机 FK [-0.55,+0.59] 留 0.02rad 安全余量）
+      hi_hard: 0.57
+      k_wall: 120.0              # 越过软边界后的回拉刚度 (N·m/rad)
+      d_wall: 6.0                # 越过软边界后的向外速度阻尼 (N·m·s/rad)
     step_conf:
       decimation: 20            # 1000 Hz / 20 = 50 Hz（与训练 control_dt=0.02s 严格一致）
       handover_duration_s: 0.2  # 站立→舞蹈入口 200ms 指令平滑交接（含并联踝位置→力矩切换）

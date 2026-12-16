@@ -41,6 +41,17 @@ void CompensateTorsoImuToPelvis(const Vec4d& q_w_torso_wxyz, const Vec3d& w_tors
                                 Vec4d& q_w_pelvis_wxyz, Vec3d& w_pelvis_in_pelvis,
                                 bool compensate_gyro = true);
 
+// One-sided soft barrier protecting the F1 parallel-ankle FK diamond boundary:
+//   c1 = q_pitch + roll_coef * q_roll in [lo_soft, hi_soft] (100% passthrough inside)
+//   c2 = q_pitch - roll_coef * q_roll in [lo_soft, hi_soft]
+// Outside [lo_soft, hi_soft], smoothly attenuates ONLY the outward-pushing torque component along
+// each violated half-plane normal and adds restorative spring + outward-velocity damping.
+// Returns true if either half-plane intervened.
+bool ApplyAnkleDiamondGuard(double q_pitch, double q_roll, double dq_pitch, double dq_roll,
+                            double roll_coef, double lo_soft, double hi_soft, double lo_hard,
+                            double hi_hard, double k_wall, double d_wall, double& tau_pitch,
+                            double& tau_roll);
+
 // ---- Reference motion clip (50 Hz PartyMimic .npz) ----
 struct MotionClip {
   double fps = 50.0;
