@@ -384,12 +384,14 @@ controllers:
       file_prefix: pm_diag
       max_duration_s: 30.0
     onnx_conf:
-      # 切换策略只需切换下面 policy_file 注释行（参数完全一致）：
+      # 切换策略只需切换下面 policy_file 注释行（三版参数 kp/kd/q0/action_scale 完全一致）：
       policy_file: cfg/control_module/policy/party_mimic/f1_dance_drlite_k1_t1ft_a50_s0_ucloud_deploy.onnx
       # policy_file: cfg/control_module/policy/party_mimic/f1_dance_dr_v3_a50_s0_ucloud_deploy.onnx
-      # 切换舞蹈只需修改下面这一行 motion_file：
+      # policy_file: cfg/control_module/policy/party_mimic/f1_charleston_d2_diamond_12k_deploy.onnx
+      # 切换舞蹈只需修改下面 motion_file 注释行（Charleston d2 需同时切换上方专用 ONNX）：
       motion_file: cfg/control_module/policy/party_mimic/reference/dance1_subject3_255_706.npz
       # motion_file: cfg/control_module/policy/party_mimic/reference/dance2_subject4_6300_6450_dbl.npz
+      # motion_file: cfg/control_module/policy/party_mimic/reference/charleston_d2_diamond.npz
       actions_clip: 100.0
       inter_op_threads: 1
       intra_op_threads: 1

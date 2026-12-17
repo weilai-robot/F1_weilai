@@ -318,8 +318,8 @@ controllers:
         - right_ankle_pitch_joint
         - right_ankle_roll_joint
 
-  # PartyMimic 29-DOF 舞蹈策略（f1_dance_dr_v3_a50_s0_ucloud_deploy.onnx, 50 Hz, dr_v3 + 踝 action_scale x0.5）
-  # 关节顺序/q0/kp/kd/action_scale 与 policy/party_mimic/f1_dance_dr_v3_a50_s0_ucloud_deploy.yaml 逐项一致
+  # PartyMimic 29-DOF 舞蹈策略（50 Hz, 踝 action_scale x0.5；默认 FT2 + 舞A，可切 dr_v3 或 Charleston d2 专用策略）
+  # 关节顺序/q0/kp/kd/action_scale 在 FT2 / dr_v3 / Charleston d2 三版策略间完全一致，切换无需改增益或重编译
   pm_dance:
     joint_list: [left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_pitch_joint, left_ankle_pitch_joint, left_ankle_roll_joint,
                  right_hip_pitch_joint, right_hip_roll_joint, right_hip_yaw_joint, right_knee_pitch_joint, right_ankle_pitch_joint, right_ankle_roll_joint,
@@ -408,18 +408,22 @@ controllers:
       enabled: True             # 自动记录 50 Hz 诊断 CSV（无锁环形缓冲 + 后台写盘，不阻塞 1000 Hz RT 控制线程）
       output_dir: ./log         # 相对运行目录（在 build/ 下运行即写到 build/log/）
       file_prefix: pm_diag      # 文件名格式: pm_diag_YYYYMMDD_HHMMSS_s<N>.csv
-      max_duration_s: 30.0      # 单次舞蹈会话最长记录秒数（覆盖 2s 引入 + 15s 舞蹈 + 2s 回站 + 余量；<=0 不限）
+      max_duration_s: 30.0      # 单次舞蹈会话最长记录秒数（覆盖舞A ~19s 及查尔斯顿 ~24.3s；<=0 不限）
     onnx_conf:
-      # 切换策略只需切换下面 policy_file 注释行（两版参数 kp/kd/q0/action_scale 完全一致，无需重编译）：
-      #   - FT2 (sim2real_fix2 试验包: dr_v1_lite + k1 + ±1° tilt-in-obs 微调，压舞A前漂/前倾):
+      # 切换策略只需切换下面 policy_file 注释行（三版参数 kp/kd/q0/action_scale 完全一致，无需重编译）：
+      #   - FT2 (默认，sim2real_fix2: dr_v1_lite + k1 + ±1° tilt-in-obs 微调，配舞 A / 舞 B):
       policy_file: cfg/control_module/policy/party_mimic/f1_dance_drlite_k1_t1ft_a50_s0_ucloud_deploy.onnx
-      #   - dr_v3 (上一版现役基线，A/B 回退对照):
+      #   - dr_v3 (上一版现役基线，A/B 回退对照，配舞 A / 舞 B):
       # policy_file: cfg/control_module/policy/party_mimic/f1_dance_dr_v3_a50_s0_ucloud_deploy.onnx
-      # 切换舞蹈只需修改下面这一行 motion_file（两支舞共用同一 ONNX 与增益/action_scale，无需重编译）：
-      #   - 舞 A (15.0s / 750帧): dance1_subject3_255_706.npz
-      #   - 舞 B 双脚起止修复版 (3.64s / 182帧, 裁自原片 f=39..220 避开首尾单脚悬空): dance2_subject4_6300_6450_dbl.npz
+      #   - Charleston d2 (查尔斯顿专用策略，dr_v1_lite + 菱形硬/软限位 12k，须配下方 charleston_d2_diamond.npz):
+      # policy_file: cfg/control_module/policy/party_mimic/f1_charleston_d2_diamond_12k_deploy.onnx
+      # 切换舞蹈只需修改下面 motion_file 注释行（注意 Charleston d2 需同时切换上方专用 ONNX）：
+      #   - 舞 A (默认, 15.0s / 750帧, 配 FT2 或 dr_v3): dance1_subject3_255_706.npz
+      #   - 舞 B 双脚起止修复版 (3.64s / 182帧, 配 FT2 或 dr_v3): dance2_subject4_6300_6450_dbl.npz
+      #   - 查尔斯顿 d2 菱形限位版 (20.30s / 1016帧, 须配 f1_charleston_d2_diamond_12k_deploy.onnx): charleston_d2_diamond.npz
       motion_file: cfg/control_module/policy/party_mimic/reference/dance1_subject3_255_706.npz
       # motion_file: cfg/control_module/policy/party_mimic/reference/dance2_subject4_6300_6450_dbl.npz
+      # motion_file: cfg/control_module/policy/party_mimic/reference/charleston_d2_diamond.npz
       actions_clip: 100.0
       inter_op_threads: 1       # 实时控制保持单线程，禁止 fork worker 到隔离核外
       intra_op_threads: 1

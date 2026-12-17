@@ -26,5 +26,22 @@
     "seconds": 3.64,
     "replay_success": true,
     "fell_at": null
+  },
+  {
+    "policy": "f1_charleston_d2_diamond_12k_deploy.onnx",
+    "policy_sha256": "b4fe22df49f61fa3052f6bb81a25e830963f2a21b34e1fe605dd724f573520fd",
+    "file": "reference/charleston_d2_diamond.npz",
+    "file_sha256": "91cd352ca8ff65d327e5e0bcad53ab54ffc3f835e26ba18f390adb53c879d7fa",
+    "clip": "charleston_d2_diamond",
+    "skill": "dance",
+    "kind": "charleston-d2-ankle-diamond",
+    "frames": 1016,
+    "seconds": 20.3,
+    "replay_success": true,
+    "fell_at": null,
+    "joint_err_rad": 0.0276,
+    "body_err_mm": 9.58,
+    "ankle_diamond_bad_steps": 0,
+    "push_robust_pass": "9/9"
   }
 ]
