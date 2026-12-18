@@ -153,23 +153,35 @@ bool Dcu::DisableAllActuator() {
 
 bool Dcu::DisableActuator(const std::string& name) {
   auto actr = GetActautor(name);
-  if (!actr) return false;
+  if (!actr) {
+    LogExit("Dcu disable '%s' FAIL: actuator not found", name.c_str());
+    return false;
+  }
 
+  auto t0 = std::chrono::steady_clock::now();
   {
     std::lock_guard<std::mutex> lock(send_mtx_);
     actr->RequestState(STATE_DISABLE);
     SetChannelId(actr->GetCtrlChannel(), actr->GetId());
   }
   ActautorState ret = STATE_DISABLE;
+  size_t polls = 0;
   for (size_t i = 0; i < COM_TIME_UP_MS / 10; i++) {
     std::this_thread::sleep_for(10ms);
 
     std::lock_guard<std::mutex> lock(recv_mtx_);
     ret = actr->GetPowerState();
+    polls = i + 1;
     if (ret == STATE_DISABLE) break;
   }
-
-  return ret == STATE_DISABLE;
+  if (ret == STATE_DISABLE) {
+    LogExit("Dcu disable '%s' confirmed (%zu polls, %lld ms)", name.c_str(), polls,
+            ElapsedMsSince(t0));
+    return true;
+  }
+  LogExit("Dcu disable '%s' TIMEOUT (power state still %u after %lld ms)", name.c_str(),
+          (unsigned)ret, ElapsedMsSince(t0));
+  return false;
 }
 
 void Dcu::ClearError(const std::string& name) {

@@ -3,8 +3,11 @@
 
 #include "dcu_driver_module/dcu_driver_module.h"
 
+#include <chrono>
 #include <cmath>
 #include <ctime>
+// [诊断] 退出路径日志 helper（LogExit/ElapsedMsSince）：stderr 直打，Shutdown 阶段终端实时可见
+#include "dcu_driver_module/xyber_controller/xyber_api/include/internal/common_utils.h"
 #include "aimrt_module_ros2_interface/channel/ros2_channel.h"
 #include "my_ros2_proto/msg/joy_stick_data.hpp"
 #include "sensor_msgs/msg/imu.hpp"
@@ -71,13 +74,27 @@ bool DcuDriverModule::Start() {
 }
 
 void DcuDriverModule::Shutdown() {
+  auto t_shutdown = std::chrono::steady_clock::now();
+  xyber_utils::LogExit("DcuDriverModule::Shutdown enter");
+
   is_running_ = false;
   if (publish_thread_.joinable()) {
+    xyber_utils::LogExit("publish_thread join begin");
     publish_thread_.join();
+    xyber_utils::LogExit("publish_thread joined (%lld ms since Shutdown enter)",
+                         xyber_utils::ElapsedMsSince(t_shutdown));
   }
 
-  xyber_ctrl_->DisableAllActuator();
+  // 卸力：逐从站→逐执行器下发 STATE_DISABLE 并轮询确认（详见 XyberController/Slave 实现）
+  xyber_utils::LogExit("DisableAllActuator begin (expect per-actuator confirm logs)");
+  bool disable_ret = xyber_ctrl_->DisableAllActuator();
+  xyber_utils::LogExit("DisableAllActuator done ret=%d (%lld ms)", (int)disable_ret,
+                       xyber_utils::ElapsedMsSince(t_shutdown));
+
+  xyber_utils::LogExit("XyberController::Stop begin");
   xyber_ctrl_->Stop();
+  xyber_utils::LogExit("DcuDriverModule::Shutdown exit (total %lld ms)",
+                       xyber_utils::ElapsedMsSince(t_shutdown));
 }
 
 bool DcuDriverModule::InitDcu(YAML::Node& cfg_node) {

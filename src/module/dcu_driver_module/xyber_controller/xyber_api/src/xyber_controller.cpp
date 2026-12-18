@@ -6,6 +6,7 @@
 
 #include "xyber_controller.h"
 
+#include <chrono>
 #include <functional>
 #include <map>
 #include <stdexcept>
@@ -13,6 +14,7 @@
 
 #include "common_type.h"
 #include "internal/actuator_factory.h"
+#include "internal/common_utils.h"
 #include "internal/ethercat_manager.h"
 #include "internal/slave_base.h"
 #include "internal/slave_factory.h"
@@ -36,10 +38,12 @@ XyberController::XyberController() {
 }
 
 XyberController::~XyberController() {
+  LogExit("~XyberController enter (deleting %zu slaves)", slave_map_.size());
   Stop();
   for (auto& slave : slave_map_) {
     delete slave.second;
   }
+  LogExit("~XyberController exit");
 }
 
 XyberController* XyberController::GetInstance() {
@@ -174,10 +178,15 @@ bool XyberController::Start(std::string ifname, uint64_t cycle_ns, bool enable_d
 }
 
 void XyberController::Stop() {
-  if (!is_running_) return;
+  if (!is_running_) {
+    LogExit("XyberController::Stop skipped (is_running_=false)");
+    return;
+  }
 
+  LogExit("XyberController::Stop begin (stopping EtherCAT)");
   ecat_manager_.Stop();
   is_running_ = false;
+  LogExit("XyberController::Stop done (EtherCAT stopped)");
   LOG_INFO("XyberController stop successfully.");
 }
 
@@ -214,9 +223,22 @@ void XyberController::ClearError(const std::string& name) {
 }
 
 bool XyberController::DisableAllActuator() {
+  LogExit("XyberController::DisableAllActuator begin (%zu slaves)", slave_map_.size());
+  auto t_all = std::chrono::steady_clock::now();
   for (const auto& [name, slave] : slave_map_) {
-    if (!slave->DisableAllActuator()) return false;
+    LogExit("slave '%s' DisableAllActuator begin", name.c_str());
+    auto t0 = std::chrono::steady_clock::now();
+    if (!slave->DisableAllActuator()) {
+      LogExit("slave '%s' DisableAllActuator FAILED (%lld ms)", name.c_str(),
+              ElapsedMsSince(t0));
+      LogExit("XyberController::DisableAllActuator ABORTED (failed slave above, "
+              "later slaves NOT disabled)");
+      return false;
+    }
+    LogExit("slave '%s' DisableAllActuator ok (%lld ms)", name.c_str(), ElapsedMsSince(t0));
   }
+  LogExit("XyberController::DisableAllActuator done ret=true (%lld ms)",
+          ElapsedMsSince(t_all));
   return true;
 }
 

@@ -152,7 +152,11 @@ bool ControlModule::Start() {
   return true;
 }
 
-void ControlModule::Shutdown() { run_flag_.store(false); }
+void ControlModule::Shutdown() {
+  // [诊断] stderr 直打：Shutdown 阶段 AimRT 日志后端可能已停，保证终端可见
+  xyber_utils::LogExit("ControlModule::Shutdown enter (stopping rl control MainLoop)");
+  run_flag_.store(false);
+}
 
 bool ControlModule::MainLoop() {
   try {
@@ -193,9 +197,11 @@ bool ControlModule::MainLoop() {
       }
       aimrt::channel::Publish<my_ros2_proto::msg::JointCommand>(joint_cmd_pub_, cmd_msg);
     }
+    xyber_utils::LogExit("ControlModule MainLoop exited (rl control stopped)");
     AIMRT_INFO("Exit MainLoop.");
   } catch (const std::exception& e) {
     AIMRT_ERROR("Exit MainLoop with exception, {}", e.what());
+    xyber_utils::LogExit("ControlModule MainLoop exited with exception: %s", e.what());
     return false;
   }
   return true;
