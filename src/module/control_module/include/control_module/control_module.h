@@ -62,6 +62,10 @@ class ControlModule : public aimrt::ModuleBase {
   Super29RtTrigger rt_trigger_;
   bool rt_requested_{};
   Super29RtWalk rt_walk_;
+  Super29RtTrigger lt_trigger_;
+  bool lt_requested_{};
+  bool lt_configured_{};
+  Super29LtJog lt_jog_;
 };
 
 }  // namespace xyber_x1_infer::rl_control_module

@@ -238,6 +238,45 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
               }
             });
       }
+      if (cfg_node["lt_jog_trigger_topic"]) {
+        if (!super29) {
+          throw std::runtime_error("LT jog requires the super_29 controller");
+        }
+        rt_walk_controller_ = super29;
+        Super29LtJog::Config lt_cfg;
+        if (const auto lt_node = cfg_node["lt_jog_conf"]) {
+          if (lt_node["wait_seconds"]) lt_cfg.wait_seconds = lt_node["wait_seconds"].as<double>();
+          if (lt_node["jog_seconds"]) lt_cfg.jog_seconds = lt_node["jog_seconds"].as<double>();
+          if (lt_node["settle_seconds"]) {
+            lt_cfg.settle_seconds = lt_node["settle_seconds"].as<double>();
+          }
+          if (lt_node["auto_return_stand"]) {
+            lt_cfg.auto_return_stand = lt_node["auto_return_stand"].as<bool>();
+          }
+        }
+        if (!(std::isfinite(lt_cfg.wait_seconds) && lt_cfg.wait_seconds >= 0.0 &&
+              std::isfinite(lt_cfg.jog_seconds) && lt_cfg.jog_seconds >= 0.0 &&
+              std::isfinite(lt_cfg.settle_seconds) && lt_cfg.settle_seconds >= 0.0)) {
+          throw std::runtime_error(
+              "Invalid lt_jog_conf parameters (wait_seconds/jog_seconds/settle_seconds must be finite and >= 0)");
+        }
+        lt_jog_.Configure(lt_cfg);
+        lt_configured_ = true;
+        AIMRT_INFO(
+            "super_29 LT jog configured: wait={:.1f}s, jog={:.1f}s, settle={:.1f}s, auto_return_stand={}",
+            lt_cfg.wait_seconds, lt_cfg.jog_seconds, lt_cfg.settle_seconds,
+            lt_cfg.auto_return_stand ? "true" : "false");
+        subs_.push_back(core_.GetChannelHandle().GetSubscriber(cfg_node["lt_jog_trigger_topic"].as<std::string>()));
+        ret &= aimrt::channel::Subscribe<std_msgs::msg::Float32>(subs_.back(),
+            [this](const std::shared_ptr<const std_msgs::msg::Float32>& msg) {
+              const auto now = Super29RtTrigger::Clock::now();
+              std::lock_guard lock(pending_mutex_);
+              if (lt_trigger_.Observe(msg->data, now)) {
+                lt_requested_ = true;
+                pending_switch_.store(true);
+              }
+            });
+      }
       AIMRT_CHECK_ERROR_THROW(ret, "Subscribe failed.");
 
       // 控制器发布
@@ -316,16 +355,20 @@ bool ControlModule::MainLoop() {
 
       // 控制线程内应用切换请求：同周期完成状态切换 + 控制器复位 + 交接起点注入，避免线程竞争与首帧跳变
       bool rt_requested = false;
+      bool lt_requested = false;
       if (pending_switch_.exchange(false)) {
         std::vector<std::string> events;
         {
           std::lock_guard<std::mutex> lock(pending_mutex_);
           events.swap(pending_events_);
-          rt_requested = std::exchange(rt_requested_, false) && events.empty();
+          const bool no_events = events.empty();
+          rt_requested = std::exchange(rt_requested_, false) && no_events;
+          lt_requested = std::exchange(lt_requested_, false) && no_events;
         }
         for (const auto& ev : events) {
           if (apply_event(ev)) {
             rt_walk_.Cancel();
+            lt_jog_.Cancel();
           }
         }
       }
@@ -336,8 +379,8 @@ bool ControlModule::MainLoop() {
           std::lock_guard lock(pending_mutex_);
           rt_connected = rt_trigger_.Connected(now);
         }
-        if (rt_requested && rt_connected && state_machine_.GetCurrentState() == "stand" &&
-            apply_event("/super_29_mode")) {
+        if (rt_requested && rt_connected && !lt_jog_.Active() &&
+            state_machine_.GetCurrentState() == "stand" && apply_event("/super_29_mode")) {
           rt_walk_.Start(now);
           AIMRT_INFO("super_29: RT walk started");
         }
@@ -352,6 +395,36 @@ bool ControlModule::MainLoop() {
           AIMRT_INFO("super_29: RT walk finished, holding super_29 zero-command stand");
         }
         rt_walk_controller_->SetAutomaticForward(rt_walk_.ForwardCommand());
+      }
+
+      if (lt_configured_) {
+        bool lt_connected = false;
+        if (lt_requested || lt_jog_.Active()) {
+          std::lock_guard lock(pending_mutex_);
+          lt_connected = lt_trigger_.Connected(now);
+        }
+        if (lt_requested && lt_connected && !rt_walk_.Active() &&
+            state_machine_.GetCurrentState() == "stand") {
+          if (rt_walk_controller_->SupportsInplace()) {
+            if (apply_event("/super_29_mode")) {
+              lt_jog_.Start(now);
+              AIMRT_INFO("super_29: LT in-place jog started");
+            }
+          } else {
+            AIMRT_WARN("super_29: LT in-place jog ignored: active model has no run_mode input (requires 469D)");
+          }
+        }
+        const auto lt_action =
+            lt_jog_.Update(now, lt_connected, rt_walk_controller_->ReadyForRtWalk());
+        if (lt_action == Super29LtJog::Action::ReturnStand) {
+          if (apply_event("/stand_mode")) {
+            lt_jog_.Cancel();
+          }
+        } else if (lt_action == Super29LtJog::Action::FinishHold) {
+          lt_jog_.Cancel();
+          AIMRT_INFO("super_29: LT in-place jog finished, holding super_29 zero-command stand");
+        }
+        rt_walk_controller_->SetInplaceJog(lt_jog_.Active() && lt_jog_.InplaceJog());
       }
 
       auto controller_names = state_machine_.GetCurrentControllerNames();

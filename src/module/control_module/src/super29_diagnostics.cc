@@ -94,8 +94,8 @@ void WriteRow(std::ostream& csv, std::size_t index, const Super29DiagnosticFrame
 
 }  // namespace
 
-Super29Diagnostics::Super29Diagnostics(const std::vector<std::string>& joint_names)
-    : joint_names_(joint_names), queue_(kQueueSize),
+Super29Diagnostics::Super29Diagnostics(const std::vector<std::string>& joint_names, std::size_t input_size)
+    : joint_names_(joint_names), input_size_(input_size), queue_(kQueueSize),
       worker_([this](std::stop_token stop) { Run(stop); }) {}
 
 Super29Diagnostics::~Super29Diagnostics() {
@@ -202,7 +202,7 @@ void Super29Diagnostics::Run(std::stop_token stop) {
         continue;
       }
       bin.write(reinterpret_cast<const char*>(frame.input.data()),
-                frame.input.size() * sizeof(float));
+                input_size_ * sizeof(float));
       WriteRow(csv, index, frame);
       if (!csv || !bin) {
         failed = true;

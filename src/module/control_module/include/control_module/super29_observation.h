@@ -12,7 +12,9 @@ class Super29Observation {
   static constexpr std::size_t kFrames = 5;
   static constexpr std::array<std::size_t, 5> kWidths{3, 3, kJoints, kJoints, kJoints};
   static constexpr std::size_t kFrameSize = 6 + 3 * kJoints;
-  static constexpr std::size_t kInputSize = kFrames * kFrameSize + 3;
+  static constexpr std::size_t kHistorySize = kFrames * kFrameSize;  // 465
+  static constexpr std::size_t kMaxGoal = 4;  // [vx, vy, wz] 或 [vx, vy, wz, run_mode]
+  static constexpr std::size_t kInputSize = kHistorySize + kMaxGoal;
   using Frame = std::array<float, kFrameSize>;
   using Input = std::array<float, kInputSize>;
 
@@ -27,7 +29,7 @@ class Super29Observation {
     next_ = (next_ + 1) % kFrames;
   }
 
-  void Pack(const std::array<double, 3>& command, Input& input) const {
+  void Pack(const std::array<double, kMaxGoal>& command, std::size_t goal_dim, Input& input) const {
     auto output = input.begin();
     std::size_t offset = 0;
     for (const auto width : kWidths) {
@@ -37,7 +39,9 @@ class Super29Observation {
       }
       offset += width;
     }
-    std::copy(command.begin(), command.end(), output);
+    for (std::size_t i = 0; i < goal_dim; ++i) {
+      *output++ = static_cast<float>(command[i]);
+    }
   }
 
  private:

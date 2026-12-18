@@ -32,6 +32,8 @@ class Super29Controller final : public ControllerBase {
   void SetAutomaticForwardAccelSeconds(double accel_seconds) {
     rt_accel_seconds_ = accel_seconds;
   }
+  void SetInplaceJog(bool enabled) { automatic_inplace_ = enabled; }
+  bool SupportsInplace() const { return supports_inplace_; }
   bool ReadyForRtWalk() const {
     return started_ && fault_ == Fault::None && handover_tick_ >= handover_steps_;
   }
@@ -74,9 +76,14 @@ class Super29Controller final : public ControllerBase {
   Super29AnkleGuard ankle_guard_;
   std::array<double, 4> imu_quaternion_{};
   std::array<double, 3> imu_gyro_{}, imu_accel_{};
-  std::array<double, 3> command_{}, command_min_{}, command_max_{}, command_slew_{};
+  std::array<double, 3> command_min_{}, command_max_{}, command_slew_{};
+  std::array<double, Super29Observation::kMaxGoal> command_{};
   std::optional<double> automatic_forward_;
+  bool automatic_inplace_{false};
   double rt_accel_seconds_{0.0};  // RT 起步加速时长 [s]，范围 [0.0, 2.0]（<=0 表示无斜坡瞬时阶跃）
+  std::size_t goal_dim_{3};
+  std::size_t input_size_{Super29Observation::kHistorySize + 3};
+  bool supports_inplace_{false};
   Super29Observation history_;
   Super29Observation::Input input_{};
   my_ros2_proto::msg::JointCommand previous_, output_;

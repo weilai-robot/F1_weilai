@@ -363,6 +363,7 @@ void Joy::handleJoyDeviceRemoved(const SDL_Event& e) {
   joy_msg_.buttons.resize(0);
   joy_msg_.axis.resize(0);
   joy_msg_.right_trigger.reset();
+  joy_msg_.left_trigger.reset();
   if (haptic_ != nullptr) {
     SDL_HapticClose(haptic_);
     haptic_ = nullptr;
@@ -423,8 +424,10 @@ void Joy::eventThread() {
 
     if (game_controller_ != nullptr && SDL_GameControllerGetAttached(game_controller_)) {
       joy_msg_.right_trigger = SDL_GameControllerGetAxis(game_controller_, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) / 32767.0f;
+      joy_msg_.left_trigger = SDL_GameControllerGetAxis(game_controller_, SDL_CONTROLLER_AXIS_TRIGGERLEFT) / 32767.0f;
     } else {
       joy_msg_.right_trigger.reset();
+      joy_msg_.left_trigger.reset();
     }
     if (joystick_ != nullptr && should_publish) {
       is_update_.store(true);
