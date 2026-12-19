@@ -29,10 +29,9 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
       // 解析状态机
       last_trigger_time_ = high_resolution_clock::now();
       state_machine_.Init(cfg_node["robot_states"]);
-      for (auto iter = cfg_node["robot_states"].begin(); iter != cfg_node["robot_states"].end(); iter++) {
-        auto trigger_topic = iter->second["trigger_topic"].as<std::string>();
+      auto register_trigger_topic = [this](const std::string& trigger_topic) {
         if (trigger_topics_.find(trigger_topic) != trigger_topics_.end()) {
-          continue;
+          return;
         }
         trigger_topics_.insert(trigger_topic);
         subs_.push_back(core_.GetChannelHandle().GetSubscriber(trigger_topic));
@@ -45,7 +44,12 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
             }
           });
         AIMRT_CHECK_ERROR_THROW(ret, "Subscribe failed.");
+      };
+      for (auto iter = cfg_node["robot_states"].begin(); iter != cfg_node["robot_states"].end(); iter++) {
+        register_trigger_topic(iter->second["trigger_topic"].as<std::string>());
       }
+      // Dedicated in-mode dance trigger for unified walk+run+Charleston mode
+      register_trigger_topic("/unified_dance_trigger");
       // auto controller_names = state_machine_.GetCurrentControllerNames();
       // for (auto name : controller_names) {
       //   printf("name: %s\n", name.c_str());
@@ -207,12 +211,24 @@ bool ControlModule::MainLoop() {
                   std::find(names.begin(), names.end(), cname) != names.end();
               if (auto* pm = dynamic_cast<PartyMimicController*>(ctrl.get())) {
                 pm->SetDiagState(now_state, active);
-                if (!active && (now_state == "zero" || now_state == "stand")) prep_logger = pm;
+                if (!active && !pm->is_unified_mode() && (now_state == "zero" || now_state == "stand") &&
+                    !prep_logger) {
+                  prep_logger = pm;
+                }
               } else {
                 ctrl->SetLoggingActive(active);
               }
             }
             AIMRT_INFO("Trigger event: [{}] -> {}", ev, now_state);
+          } else if (ev == "/dance_mode" || ev == "/unified_dance_trigger") {
+            const auto active_names = state_machine_.GetCurrentControllerNames();
+            for (const auto& name : active_names) {
+              if (auto* pm = dynamic_cast<PartyMimicController*>(controller_map_[name].get())) {
+                if (pm->TriggerUnifiedDance()) {
+                  AIMRT_INFO("Trigger in-mode unified dance via [{}]", ev);
+                }
+              }
+            }
           }
         }
       }

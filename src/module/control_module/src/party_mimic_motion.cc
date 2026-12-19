@@ -729,6 +729,8 @@ PartyMimicRuntime::ResetSummary PartyMimicRuntime::Reset(
   K_ = goal_frames;
   P_ = 3 * J_ + 6;
   q0_ = default_joint_pos;
+  streaming_mode_ = false;
+  stream_step_count_ = 0;
 
   // 1. Heading (yaw) alignment: define motion frame at start-up so robot heading matches ref[0].
   //    Using a pure Z-axis rotation leaves projected gravity -R[2,:] physically unchanged!
@@ -848,6 +850,67 @@ PartyMimicRuntime::ResetSummary PartyMimicRuntime::Reset(
   return summary;
 }
 
+PartyMimicRuntime::ResetSummary PartyMimicRuntime::ResetStreaming(
+    const VecXd& default_joint_pos, int history_steps, int goal_frames, bool align_yaw,
+    const std::vector<VecXd>& window_jq, const std::vector<Vec3d>& window_rp,
+    const std::vector<Vec4d>& window_rq, const VecXd& q_cur, const VecXd& qd_cur,
+    const Vec3d& w_b_cur, const Vec4d& q_imu_pelvis_wxyz) {
+  J_ = static_cast<int>(default_joint_pos.size());
+  const int win = goal_frames + 2;
+  if (static_cast<int>(window_jq.size()) != win || static_cast<int>(window_rp.size()) != win ||
+      static_cast<int>(window_rq.size()) != win || static_cast<int>(q_cur.size()) != J_ ||
+      static_cast<int>(qd_cur.size()) != J_) {
+    throw std::runtime_error("PartyMimicRuntime::ResetStreaming: window or joint dimension mismatch");
+  }
+  H_ = history_steps;
+  K_ = goal_frames;
+  P_ = 3 * J_ + 6;
+  q0_ = default_joint_pos;
+  streaming_mode_ = true;
+  stream_step_count_ = 0;
+
+  const Vec4d q_imu0 = QuatNormalize(q_imu_pelvis_wxyz);
+  double delta_yaw = 0.0;
+  if (align_yaw) {
+    delta_yaw = YawFromQuat(window_rq[0]) - YawFromQuat(q_imu0);
+    delta_yaw = std::atan2(std::sin(delta_yaw), std::cos(delta_yaw));
+  }
+  delta_yaw_rad_ = delta_yaw;
+  q_yaw_align_ = YawQuat(delta_yaw);
+
+  eff_jq_ = window_jq;
+  eff_rp_ = window_rp;
+  eff_rq_ = window_rq;
+  clip_start_frame_ = 0;
+  clip_end_frame_ = 0;
+  total_frames_ = win;
+
+  a_prev_.assign(static_cast<size_t>(J_), 0.0);
+  frame_idx_ = 0;
+  obs_hist_.assign(static_cast<size_t>(H_ * P_), 0.0f);
+  quat_hist_.assign(static_cast<size_t>(H_ * 8), 0.0f);
+
+  std::vector<float> step_prop(static_cast<size_t>(P_), 0.0f);
+  std::array<float, 8> step_quat{};
+  BuildStep(q_cur, qd_cur, w_b_cur, q_imu0, step_prop.data(), step_quat.data());
+  for (int h = 0; h < H_; ++h) {
+    std::copy(step_prop.begin(), step_prop.end(), obs_hist_.begin() + h * P_);
+    std::copy(step_quat.begin(), step_quat.end(), quat_hist_.begin() + h * 8);
+  }
+
+  double max_diff = 0.0;
+  for (int j = 0; j < J_; ++j) {
+    max_diff = std::max(max_diff, std::abs(window_jq[0][static_cast<size_t>(j)] -
+                                           q_cur[static_cast<size_t>(j)]));
+  }
+
+  ResetSummary summary;
+  summary.delta_yaw_rad = delta_yaw;
+  summary.max_init_joint_diff_rad = max_diff;
+  summary.total_frames = total_frames_;
+  return summary;
+}
+
 Vec4d PartyMimicRuntime::AlignQuatToMotionFrame(const Vec4d& q_imu_pelvis_wxyz) const {
   return QuatNormalize(QuatMul(q_yaw_align_, QuatNormalize(q_imu_pelvis_wxyz)));
 }
@@ -878,7 +941,7 @@ void PartyMimicRuntime::BuildStep(const VecXd& q, const VecXd& qd, const Vec3d& 
     proprio_dst[idx++] = static_cast<float>(a_prev_[static_cast<size_t>(j)]);
   }
 
-  const Vec4d& rq_ref = eff_rq_[static_cast<size_t>(frame_idx_)];
+  const Vec4d& rq_ref = eff_rq_[static_cast<size_t>(streaming_mode_ ? 0 : frame_idx_)];
   for (int i = 0; i < 4; ++i) {
     quat_dst[i] = static_cast<float>(q_motion[static_cast<size_t>(i)]);
     quat_dst[4 + i] = static_cast<float>(rq_ref[static_cast<size_t>(i)]);
@@ -892,9 +955,29 @@ void PartyMimicRuntime::ActAndAdvance(const std::vector<float>& action) {
   for (int j = 0; j < J_; ++j) {
     a_prev_[static_cast<size_t>(j)] = static_cast<double>(action[static_cast<size_t>(j)]);
   }
-  if (frame_idx_ + 1 < total_frames_) {
+  if (!streaming_mode_ && frame_idx_ + 1 < total_frames_) {
     ++frame_idx_;
   }
+}
+
+void PartyMimicRuntime::ActAndUpdateWindow(const std::vector<float>& action,
+                                           const std::vector<VecXd>& window_jq,
+                                           const std::vector<Vec3d>& window_rp,
+                                           const std::vector<Vec4d>& window_rq) {
+  const int win = K_ + 2;
+  if (static_cast<int>(action.size()) != J_ || static_cast<int>(window_jq.size()) != win ||
+      static_cast<int>(window_rp.size()) != win || static_cast<int>(window_rq.size()) != win) {
+    throw std::runtime_error("PartyMimicRuntime::ActAndUpdateWindow: dimension mismatch");
+  }
+  for (int j = 0; j < J_; ++j) {
+    a_prev_[static_cast<size_t>(j)] = static_cast<double>(action[static_cast<size_t>(j)]);
+  }
+  eff_jq_ = window_jq;
+  eff_rp_ = window_rp;
+  eff_rq_ = window_rq;
+  frame_idx_ = 0;
+  total_frames_ = win;
+  ++stream_step_count_;
 }
 
 void PartyMimicRuntime::Observe(const VecXd& q, const VecXd& qd, const Vec3d& w_b,
@@ -920,8 +1003,9 @@ void PartyMimicRuntime::FillOnnxInputs(std::vector<float>& proprio,
   ref_joint_pos.resize(static_cast<size_t>(window * J_));
   ref_root.resize(static_cast<size_t>(window * 7));
 
+  const int base_idx = streaming_mode_ ? 0 : frame_idx_;
   for (int w = 0; w < window; ++w) {
-    const int f = std::min(frame_idx_ + w, total_frames_ - 1);
+    const int f = std::min(base_idx + w, total_frames_ - 1);
     const VecXd& jq = eff_jq_[static_cast<size_t>(f)];
     for (int j = 0; j < J_; ++j) {
       ref_joint_pos[static_cast<size_t>(w * J_ + j)] =

@@ -17,6 +17,7 @@
 #include "control_module/controller_base.h"
 #include "control_module/data_file_logger.h"
 #include "control_module/party_mimic_motion.h"
+#include "control_module/party_mimic_unified.h"
 
 namespace xyber_x1_infer::rl_control_module {
 
@@ -36,6 +37,8 @@ class PartyMimicController : public ControllerBase {
                          const std::map<std::string, double>& offsets);
   void StopLoggingWorker() override;
   void SetImuData(const sensor_msgs::msg::Imu imu_data) override;
+  bool TriggerUnifiedDance();
+  bool is_unified_mode() const { return unified_conf_.enabled; }
 
   void Update() override;
   my_ros2_proto::msg::JointCommand GetJointCmdData() override;
@@ -64,6 +67,11 @@ class PartyMimicController : public ControllerBase {
     int32_t in_lead_in = 0;
     int32_t fault_mode = 0;
     int32_t lumbar_limit_hits = 0;
+    int32_t unified_mode = 0;
+    double unified_cmd_v = 0.0;
+    double unified_gen_v = 0.0;
+    double unified_est_vx = 0.0;
+    double unified_est_vy = 0.0;
     double delta_yaw_deg = 0.0;
     double world_level_tilt_deg = 0.0;
 
@@ -89,6 +97,8 @@ class PartyMimicController : public ControllerBase {
   };
 
   void LoadModel();
+  void LoadUnifiedLocoGenModel(const std::string& harmonics_yaml);
+  double ReadForwardCommand() const;
   bool UpdateStateEstimation(bool apply_imu_filter = true, bool step_cf = false);
   void InitImuCalibrationFromStationary();
   void StepComplementaryFilter(const party_mimic::Vec3d& w_corr, const party_mimic::Vec3d& raw_a,
@@ -158,10 +168,21 @@ class PartyMimicController : public ControllerBase {
 
   struct DiagConf {
     bool enabled = false;
+    bool record_preparation = true;
     std::string output_dir = "./log";
     std::string file_prefix = "pm_diag";
     double max_duration_s = 30.0;  // <= 0 means unlimited
   } diag_conf_;
+
+  struct UnifiedConf {
+    bool enabled = false;
+    std::string harmonics_file;
+    double cmd_vel_scale = 1.0;        // maps joystick linear.x -> forward speed m/s
+    double vel_filter_tau_s = 0.06;    // kinematic stance velocity LPF time constant
+    double vel_contact_height_scale = 0.015;
+    party_mimic::UnifiedLocoGenConfig locogen;
+    party_mimic::C7ControlConfig c7;
+  } unified_conf_;
 
   struct OnnxConf {
     std::string policy_file;
@@ -181,6 +202,15 @@ class PartyMimicController : public ControllerBase {
   party_mimic::AlignConfig align_cfg_;
   party_mimic::MotionClip raw_clip_;
   party_mimic::PartyMimicRuntime runtime_;
+
+  // Unified walk + run + Charleston runtime state (active when unified_conf_.enabled == true)
+  party_mimic::UnifiedLocoGenModel unified_model_;
+  party_mimic::UnifiedLocoGen locogen_;
+  party_mimic::KinematicBaseVelEstimator vel_est_;
+  std::array<party_mimic::UnifiedRefFrame, party_mimic::kUnifiedWindowFrames> unified_window_{};
+  std::array<double, party_mimic::kUnifiedJoints> applied_target_q_{};
+  std::atomic_bool unified_dance_requested_{false};
+  party_mimic::Vec3d unified_est_vel_w_{0.0, 0.0, 0.0};
 
   // Per-joint configuration vectors (in joint_names_ order, length J)
   party_mimic::VecXd default_joint_pos_vec_;

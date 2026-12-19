@@ -98,9 +98,21 @@ class PartyMimicRuntime {
                      const VecXd& qd_cur, const Vec3d& w_b_cur, const Vec4d& q_imu_pelvis_wxyz,
                      const VecXd& return_stand_pos);
 
+  // Streaming mode (online LocoGen rolling K+2 reference window)
+  ResetSummary ResetStreaming(const VecXd& default_joint_pos, int history_steps, int goal_frames,
+                              bool align_yaw, const std::vector<VecXd>& window_jq,
+                              const std::vector<Vec3d>& window_rp,
+                              const std::vector<Vec4d>& window_rq, const VecXd& q_cur,
+                              const VecXd& qd_cur, const Vec3d& w_b_cur,
+                              const Vec4d& q_imu_pelvis_wxyz);
+
   // After holding the current action for one 50 Hz period (20 ms):
   // sets a_prev = action and advances reference frame index by 1 (clamped to last frame).
   void ActAndAdvance(const std::vector<float>& action);
+
+  // Streaming mode counterpart: sets a_prev = action and installs the next K+2 reference window.
+  void ActAndUpdateWindow(const std::vector<float>& action, const std::vector<VecXd>& window_jq,
+                          const std::vector<Vec3d>& window_rp, const std::vector<Vec4d>& window_rq);
 
   // Append the new sensor observation of the current frame (oldest history step dropped).
   void Observe(const VecXd& q, const VecXd& qd, const Vec3d& w_b, const Vec4d& q_imu_pelvis_wxyz);
@@ -113,7 +125,7 @@ class PartyMimicRuntime {
   void FillOnnxInputs(std::vector<float>& proprio, std::vector<float>& root_quat_hist,
                       std::vector<float>& ref_joint_pos, std::vector<float>& ref_root) const;
 
-  int frame_index() const { return frame_idx_; }
+  int frame_index() const { return streaming_mode_ ? stream_step_count_ : frame_idx_; }
   int clip_start_frame() const { return clip_start_frame_; }
   int clip_end_frame() const { return clip_end_frame_; }
   int total_frames() const { return total_frames_; }
@@ -121,15 +133,16 @@ class PartyMimicRuntime {
   int goal_frames() const { return K_; }
   int num_joints() const { return J_; }
   int proprio_dim_per_step() const { return P_; }
-  bool in_lead_in() const { return frame_idx_ < clip_start_frame_; }
-  bool clip_finished() const { return frame_idx_ >= clip_end_frame_; }
+  bool in_lead_in() const { return !streaming_mode_ && (frame_idx_ < clip_start_frame_); }
+  bool clip_finished() const { return !streaming_mode_ && (frame_idx_ >= clip_end_frame_); }
+  bool is_streaming() const { return streaming_mode_; }
   const Vec4d& yaw_align_quat() const { return q_yaw_align_; }
   double delta_yaw_rad() const { return delta_yaw_rad_; }
   const VecXd& current_ref_joint_pos() const {
-    return eff_jq_[static_cast<size_t>(frame_idx_)];
+    return eff_jq_[static_cast<size_t>(streaming_mode_ ? 0 : frame_idx_)];
   }
   const Vec4d& current_ref_root_quat() const {
-    return eff_rq_[static_cast<size_t>(frame_idx_)];
+    return eff_rq_[static_cast<size_t>(streaming_mode_ ? 0 : frame_idx_)];
   }
   Vec4d AlignQuatToMotionFrame(const Vec4d& q_imu_pelvis_wxyz) const;
 
@@ -143,6 +156,8 @@ class PartyMimicRuntime {
   int P_ = 0;
   VecXd q0_;
 
+  bool streaming_mode_ = false;
+  int stream_step_count_ = 0;
   std::vector<VecXd> eff_jq_;
   std::vector<Vec3d> eff_rp_;
   std::vector<Vec4d> eff_rq_;

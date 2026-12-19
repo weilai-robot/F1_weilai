@@ -43,5 +43,19 @@
     "body_err_mm": 9.58,
     "ankle_diamond_bad_steps": 0,
     "push_robust_pass": "9/9"
+  },
+  {
+    "policy": "f1_unified_b8_deploy.onnx",
+    "policy_sha256": "5b87497982a3b442c540522ab1714d15036e006c1598902d125f77b544ae3ad4",
+    "harmonics": "f1_unified_b8_locogen.yaml",
+    "file": "reference/charleston_v3b_ref6.npz",
+    "clip": "unified_walk_run_charleston_b8_c7",
+    "skill": "unified",
+    "kind": "v3b-b8-c7-forward4",
+    "speed_range_m_s": [0.5, 1.5],
+    "run_switch_m_s": 0.98,
+    "v3b_gates": "190/190",
+    "forward4_tests": "51+3/54",
+    "ankle_diamond_bad_steps": 0
   }
 ]

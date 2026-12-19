@@ -307,9 +307,52 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
   if (cfg_node["diag_conf"]) {
     const auto& dc = cfg_node["diag_conf"];
     if (dc["enabled"]) diag_conf_.enabled = dc["enabled"].as<bool>();
+    if (dc["record_preparation"]) {
+      diag_conf_.record_preparation = dc["record_preparation"].as<bool>();
+    }
     if (dc["output_dir"]) diag_conf_.output_dir = dc["output_dir"].as<std::string>();
     if (dc["file_prefix"]) diag_conf_.file_prefix = dc["file_prefix"].as<std::string>();
     if (dc["max_duration_s"]) diag_conf_.max_duration_s = dc["max_duration_s"].as<double>();
+  }
+
+  // Optional unified walk + run + Charleston mode (b8 + AnalyticLocoGen + C7)
+  if (cfg_node["unified_conf"]) {
+    const auto& uc = cfg_node["unified_conf"];
+    if (uc["enabled"]) unified_conf_.enabled = uc["enabled"].as<bool>();
+    if (uc["harmonics_file"]) unified_conf_.harmonics_file = uc["harmonics_file"].as<std::string>();
+    if (uc["cmd_vel_scale"]) unified_conf_.cmd_vel_scale = uc["cmd_vel_scale"].as<double>();
+    if (uc["vel_filter_tau_s"]) unified_conf_.vel_filter_tau_s = uc["vel_filter_tau_s"].as<double>();
+    if (uc["vel_contact_height_scale"]) {
+      unified_conf_.vel_contact_height_scale = uc["vel_contact_height_scale"].as<double>();
+    }
+    if (uc["run_switch_up"]) unified_conf_.locogen.run_switch_up = uc["run_switch_up"].as<double>();
+    if (uc["run_switch_down"]) {
+      unified_conf_.locogen.run_switch_down = uc["run_switch_down"].as<double>();
+    }
+    if (uc["min_cmd_speed"]) unified_conf_.locogen.min_cmd_speed = uc["min_cmd_speed"].as<double>();
+    if (uc["max_cmd_speed"]) unified_conf_.locogen.max_cmd_speed = uc["max_cmd_speed"].as<double>();
+    if (uc["cmd_deadband"]) unified_conf_.locogen.cmd_deadband = uc["cmd_deadband"].as<double>();
+    if (uc["bridge_frames"]) unified_conf_.locogen.bridge_frames = uc["bridge_frames"].as<int>();
+    if (uc["c7_enabled"]) unified_conf_.c7.enabled = uc["c7_enabled"].as<bool>();
+    if (uc["c7_use_vel_feedback"]) {
+      unified_conf_.c7.use_vel_feedback = uc["c7_use_vel_feedback"].as<bool>();
+    }
+    if (uc["c7_zero_brake_gain"]) {
+      unified_conf_.c7.zero_brake_gain = uc["c7_zero_brake_gain"].as<double>();
+    }
+    if (uc["c7_params"]) {
+      auto p = uc["c7_params"].as<std::vector<double>>();
+      if (p.size() != 7u) {
+        throw std::runtime_error("PartyMimicController: c7_params must have 7 elements");
+      }
+      unified_conf_.c7.hip = p[0];
+      unified_conf_.c7.excursion = p[1];
+      unified_conf_.c7.track = p[2];
+      unified_conf_.c7.lead = p[3];
+      unified_conf_.c7.slow = p[4];
+      unified_conf_.c7.bias = p[5];
+      unified_conf_.c7.feedback = p[6];
+    }
   }
 
   // ONNX & motion paths
@@ -335,8 +378,21 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
   // Load ONNX model & reference motion clip upfront (fail fast before enabling control loop)
   LoadModel();
   raw_clip_ = party_mimic::LoadMotionNpz(onnx_conf_.motion_file, joint_names_);
+  if (unified_conf_.enabled) {
+    if (num_joints_ != party_mimic::kUnifiedJoints ||
+        goal_frames_ + 2 != party_mimic::kUnifiedWindowFrames) {
+      throw std::runtime_error("PartyMimicController: unified mode requires J=29, K=10");
+    }
+    LoadUnifiedLocoGenModel(unified_conf_.harmonics_file);
+    unified_model_.dance_frames = party_mimic::PrepareAlignedDanceFrames(raw_clip_);
+    locogen_.Init(unified_model_, unified_conf_.locogen);
+  }
 
   actions_.assign(static_cast<size_t>(num_joints_), 0.0f);
+  applied_target_q_.fill(0.0);
+  for (int i = 0; i < num_joints_ && i < party_mimic::kUnifiedJoints; ++i) {
+    applied_target_q_[static_cast<size_t>(i)] = joint_conf_.init_state(i);
+  }
   propri_.joint_pos.assign(static_cast<size_t>(num_joints_), 0.0);
   propri_.joint_vel.assign(static_cast<size_t>(num_joints_), 0.0);
 
@@ -363,6 +419,7 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
       "mount_rpy=[{:.2f},{:.2f},{:.2f}]), align_yaw={}, lead_in={}f, return_stand={}f, lpf={}, "
       "lumbar_limit_guard={} (pitch=[{:.3f},{:.3f}], roll=[{:.3f},{:.3f}], N={}), "
       "ankle_diamond_guard={} (k={:.2f}, soft=[{:.2f},{:.2f}], hard=[{:.2f},{:.2f}]), "
+      "unified={} (c7={}, vel_fb={}, run_sw=[{:.2f},{:.2f}], scale={:.2f}), "
       "diag_csv={} (dir='{}', max={}s)",
       onnx_conf_.policy_file, onnx_conf_.motion_file, raw_clip_.num_frames, raw_clip_.fps,
       num_joints_, history_steps_, goal_frames_, step_conf_.decimation,
@@ -376,7 +433,68 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
       lumbar_safety_conf_.roll_max, lumbar_safety_conf_.consecutive_limit,
       ankle_safety_conf_.enabled, ankle_safety_conf_.roll_coef, ankle_safety_conf_.lo_soft,
       ankle_safety_conf_.hi_soft, ankle_safety_conf_.lo_hard, ankle_safety_conf_.hi_hard,
-      diag_conf_.enabled, diag_conf_.output_dir, diag_conf_.max_duration_s);
+      unified_conf_.enabled, unified_conf_.c7.enabled, unified_conf_.c7.use_vel_feedback,
+      unified_conf_.locogen.run_switch_down, unified_conf_.locogen.run_switch_up,
+      unified_conf_.cmd_vel_scale, diag_conf_.enabled, diag_conf_.output_dir,
+      diag_conf_.max_duration_s);
+}
+
+void PartyMimicController::LoadUnifiedLocoGenModel(const std::string& harmonics_yaml) {
+  if (harmonics_yaml.empty()) {
+    throw std::runtime_error("PartyMimicController: unified_conf.harmonics_file is empty");
+  }
+  const YAML::Node doc = YAML::LoadFile(harmonics_yaml);
+  const auto y_joints = doc["joint_names"].as<std::vector<std::string>>();
+  if (y_joints != joint_names_) {
+    throw std::runtime_error("PartyMimicController: harmonics joint_names != controller joint_list");
+  }
+  unified_model_.walk_cycle_frames = doc["walk_cycle_frames"].as<int>();
+  unified_model_.run_cycle_frames = doc["run_cycle_frames"].as<int>();
+  unified_model_.walk_base_speed = doc["walk_base_speed"].as<double>();
+  unified_model_.run_base_speed = doc["run_base_speed"].as<double>();
+  unified_model_.run_switch_speed = doc["run_switch_speed"].as<double>();
+  unified_model_.stand_root_z = doc["stand_root_z"].as<double>();
+
+  const auto sq = doc["stand_joint_pos"].as<std::vector<double>>();
+  if (static_cast<int>(sq.size()) != party_mimic::kUnifiedJoints) {
+    throw std::runtime_error("PartyMimicController: harmonics stand_joint_pos size mismatch");
+  }
+  for (int j = 0; j < party_mimic::kUnifiedJoints; ++j) {
+    unified_model_.stand_joint_pos[static_cast<size_t>(j)] = sq[static_cast<size_t>(j)];
+  }
+
+  auto load_mat = [&](const char* key,
+                      std::array<std::array<double, party_mimic::kUnifiedJoints>,
+                                 party_mimic::kUnifiedHarmonics>& dst) {
+    const auto rows = doc[key].as<std::vector<std::vector<double>>>();
+    if (static_cast<int>(rows.size()) != party_mimic::kUnifiedHarmonics) {
+      throw std::runtime_error(std::string("PartyMimicController: bad harmonic rows in ") + key);
+    }
+    for (int k = 0; k < party_mimic::kUnifiedHarmonics; ++k) {
+      if (static_cast<int>(rows[static_cast<size_t>(k)].size()) != party_mimic::kUnifiedJoints) {
+        throw std::runtime_error(std::string("PartyMimicController: bad harmonic cols in ") + key);
+      }
+      for (int j = 0; j < party_mimic::kUnifiedJoints; ++j) {
+        dst[static_cast<size_t>(k)][static_cast<size_t>(j)] =
+            rows[static_cast<size_t>(k)][static_cast<size_t>(j)];
+      }
+    }
+  };
+  load_mat("walk_coef_real", unified_model_.walk_re);
+  load_mat("walk_coef_imag", unified_model_.walk_im);
+  load_mat("run_coef_real", unified_model_.run_re);
+  load_mat("run_coef_imag", unified_model_.run_im);
+}
+
+double PartyMimicController::ReadForwardCommand() const {
+  std::shared_lock<std::shared_mutex> lock(joy_mutex_);
+  return joy_data_.linear.x * unified_conf_.cmd_vel_scale;
+}
+
+bool PartyMimicController::TriggerUnifiedDance() {
+  if (!unified_conf_.enabled) return false;
+  unified_dance_requested_.store(true, std::memory_order_release);
+  return true;
 }
 
 void PartyMimicController::LoadModel() {
@@ -495,7 +613,13 @@ void PartyMimicController::RestartController() {
   q_cf_ = {1.0, 0.0, 0.0, 0.0};
   cf_g_ref_ = 9.81;
   cf_last_steady_ns_ = 0;
+  unified_dance_requested_.store(false, std::memory_order_release);
+  unified_est_vel_w_ = {0.0, 0.0, 0.0};
+  vel_est_.Reset();
   std::fill(actions_.begin(), actions_.end(), 0.0f);
+  for (int i = 0; i < num_joints_ && i < party_mimic::kUnifiedJoints; ++i) {
+    applied_target_q_[static_cast<size_t>(i)] = joint_conf_.init_state(i);
+  }
 }
 
 void PartyMimicController::SetImuData(const sensor_msgs::msg::Imu imu_data) {
@@ -640,6 +764,11 @@ void PartyMimicController::SetDiagState(const std::string& state, bool active) {
   }
 
   if (!diag_conf_.enabled) return;
+  if (!diag_conf_.record_preparation && !active) {
+    prep_state_ = nullptr;
+    SetLoggingActive(false);
+    return;
+  }
   const bool continuing = prep_state_ && state == "stand" && !active;
   prep_state_ = nullptr;
   if (!active && state == "zero") prep_state_ = "zero";
@@ -836,6 +965,9 @@ std::string PartyMimicController::BuildDiagHeader(bool preparation) const {
         << ",pub_pos_" << jn << ",pub_eff_" << jn << ",pub_kp_" << jn << ",pub_kd_" << jn;
   }
   if (preparation) oss << ",stage,imu_valid";
+  else if (unified_conf_.enabled) {
+    oss << ",unified_mode,unified_cmd_v,unified_gen_v,unified_est_vx,unified_est_vy";
+  }
   return oss.str();
 }
 
@@ -870,6 +1002,10 @@ std::string PartyMimicController::FormatDiagRow(const DiagFrame& f) const {
         << ',' << f.pub_kd[ui];
   }
   if (f.preparation) oss << ',' << f.preparation << ',' << f.imu_valid;
+  else if (unified_conf_.enabled) {
+    oss << ',' << f.unified_mode << ',' << f.unified_cmd_v << ',' << f.unified_gen_v << ','
+        << f.unified_est_vx << ',' << f.unified_est_vy;
+  }
   return oss.str();
 }
 
@@ -885,6 +1021,11 @@ void PartyMimicController::CapturePreCmdDiagFrame() {
   f.loop_count = loop_count_;
   f.fault_mode = static_cast<int32_t>(fault_mode_);
   f.lumbar_limit_hits = lumbar_limit_hit_count_;
+  f.unified_mode = unified_conf_.enabled ? static_cast<int32_t>(locogen_.mode()) : 0;
+  f.unified_cmd_v = unified_conf_.enabled ? locogen_.current_cmd() : 0.0;
+  f.unified_gen_v = unified_conf_.enabled ? locogen_.current_gen_speed() : 0.0;
+  f.unified_est_vx = unified_conf_.enabled ? unified_est_vel_w_[0] : 0.0;
+  f.unified_est_vy = unified_conf_.enabled ? unified_est_vel_w_[1] : 0.0;
   f.world_level_tilt_deg = world_level_tilt_deg_;
   f.raw_imu_q = propri_.raw_imu_quat;
   f.raw_imu_w = propri_.raw_imu_gyro;
@@ -1262,10 +1403,29 @@ void PartyMimicController::Update() {
     }
 
     // First-frame alignment + trajectory construction + history fill
-    const auto summary = runtime_.Reset(raw_clip_, default_joint_pos_vec_, history_steps_,
-                                        goal_frames_, align_cfg_, propri_.joint_pos,
+    party_mimic::PartyMimicRuntime::ResetSummary summary;
+    if (unified_conf_.enabled) {
+      locogen_.Reset(/*init_cmd_v=*/0.0, /*init_phase=*/0.0);
+      unified_window_ = locogen_.BuildWindow12();
+      std::vector<party_mimic::VecXd> w_jq(party_mimic::kUnifiedWindowFrames);
+      std::vector<party_mimic::Vec3d> w_rp(party_mimic::kUnifiedWindowFrames);
+      std::vector<party_mimic::Vec4d> w_rq(party_mimic::kUnifiedWindowFrames);
+      for (int k = 0; k < party_mimic::kUnifiedWindowFrames; ++k) {
+        const auto& fr = unified_window_[static_cast<size_t>(k)];
+        w_jq[static_cast<size_t>(k)].assign(fr.joint_pos.begin(), fr.joint_pos.end());
+        w_rp[static_cast<size_t>(k)] = fr.root_pos;
+        w_rq[static_cast<size_t>(k)] = fr.root_quat;
+      }
+      summary = runtime_.ResetStreaming(default_joint_pos_vec_, history_steps_, goal_frames_,
+                                        align_cfg_.align_yaw, w_jq, w_rp, w_rq, propri_.joint_pos,
                                         propri_.joint_vel, propri_.base_ang_vel,
-                                        propri_.base_quat_wxyz, return_stand_pos_);
+                                        propri_.base_quat_wxyz);
+      vel_est_.Reset();
+    } else {
+      summary = runtime_.Reset(raw_clip_, default_joint_pos_vec_, history_steps_, goal_frames_,
+                               align_cfg_, propri_.joint_pos, propri_.joint_vel,
+                               propri_.base_ang_vel, propri_.base_quat_wxyz, return_stand_pos_);
+    }
 
     for (int i = 0; i < num_joints_; ++i) {
       const size_t ui = static_cast<size_t>(i);
@@ -1346,21 +1506,46 @@ void PartyMimicController::Update() {
 
   // 50 Hz policy tick (e.g., loop_count_ == 20, 40, 60... at 1000 Hz)
   if (loop_count_ % step_conf_.decimation == 0) {
-    runtime_.ActAndAdvance(actions_);
+    if (unified_conf_.enabled) {
+      if (unified_dance_requested_.exchange(false, std::memory_order_acq_rel)) {
+        if (locogen_.TriggerDance()) {
+          AIMRT_INFO("[PartyMimic][Unified] Charleston dance triggered (step={}, cmd={:.2f} m/s).",
+                     runtime_.frame_index(), locogen_.current_cmd());
+        }
+      }
+      const double raw_cmd = ReadForwardCommand();
+      (void)locogen_.Step(raw_cmd);
+      unified_window_ = locogen_.BuildWindow12();
+      std::vector<party_mimic::VecXd> w_jq(party_mimic::kUnifiedWindowFrames);
+      std::vector<party_mimic::Vec3d> w_rp(party_mimic::kUnifiedWindowFrames);
+      std::vector<party_mimic::Vec4d> w_rq(party_mimic::kUnifiedWindowFrames);
+      for (int k = 0; k < party_mimic::kUnifiedWindowFrames; ++k) {
+        const auto& fr = unified_window_[static_cast<size_t>(k)];
+        w_jq[static_cast<size_t>(k)].assign(fr.joint_pos.begin(), fr.joint_pos.end());
+        w_rp[static_cast<size_t>(k)] = fr.root_pos;
+        w_rq[static_cast<size_t>(k)] = fr.root_quat;
+      }
+      // IMPORTANT: feed raw ONNX actions_ (never C7-modified targets) into actor history!
+      runtime_.ActAndUpdateWindow(actions_, w_jq, w_rp, w_rq);
+    } else {
+      runtime_.ActAndAdvance(actions_);
+    }
     runtime_.Observe(propri_.joint_pos, propri_.joint_vel, propri_.base_ang_vel,
                      propri_.base_quat_wxyz);
     ComputeActions();
     CapturePreCmdDiagFrame();
 
-    if (!logged_clip_start_ && !runtime_.in_lead_in()) {
-      logged_clip_start_ = true;
-      AIMRT_INFO("[PartyMimic] Lead-in complete -> playing reference clip frame 0 (eff frame {}).",
-                 runtime_.frame_index());
-    }
-    if (!logged_clip_finish_ && runtime_.clip_finished()) {
-      logged_clip_finish_ = true;
-      AIMRT_INFO("[PartyMimic] Reference clip finished at eff frame {}/{}.", runtime_.frame_index(),
-                 runtime_.total_frames());
+    if (!unified_conf_.enabled) {
+      if (!logged_clip_start_ && !runtime_.in_lead_in()) {
+        logged_clip_start_ = true;
+        AIMRT_INFO("[PartyMimic] Lead-in complete -> playing reference clip frame 0 (eff frame {}).",
+                   runtime_.frame_index());
+      }
+      if (!logged_clip_finish_ && runtime_.clip_finished()) {
+        logged_clip_finish_ = true;
+        AIMRT_INFO("[PartyMimic] Reference clip finished at eff frame {}/{}.",
+                   runtime_.frame_index(), runtime_.total_frames());
+      }
     }
   }
   ++loop_count_;
@@ -1398,6 +1583,34 @@ void PartyMimicController::ComputeActions() {
     float a = out_ptr[i];
     if (!std::isfinite(a)) a = 0.0f;
     actions_[static_cast<size_t>(i)] = std::clamp(a, -clip, clip);
+  }
+
+  // Compute PD target_q (apply C7 + zero-cmd hip brake in unified mode without altering actions_)
+  if (unified_conf_.enabled && num_joints_ == party_mimic::kUnifiedJoints) {
+    std::array<double, party_mimic::kUnifiedJoints> raw_target{};
+    std::array<double, party_mimic::kUnifiedJoints> q_arr{};
+    std::array<double, party_mimic::kUnifiedJoints> qd_arr{};
+    for (int i = 0; i < party_mimic::kUnifiedJoints; ++i) {
+      const size_t ui = static_cast<size_t>(i);
+      raw_target[ui] = static_cast<double>(actions_[ui]) * action_scale_(i) +
+                       joint_conf_.init_state(i);
+      q_arr[ui] = propri_.joint_pos[ui];
+      qd_arr[ui] = propri_.joint_vel[ui];
+    }
+    const party_mimic::Vec4d q_motion = runtime_.AlignQuatToMotionFrame(propri_.base_quat_wxyz);
+    const auto fk =
+        party_mimic::ComputeF1LegFootKinematics(q_motion, propri_.base_ang_vel, q_arr, qd_arr);
+    unified_est_vel_w_ = vel_est_.Update(fk, 1.0 / kMotionFps, unified_conf_.vel_filter_tau_s,
+                                         unified_conf_.vel_contact_height_scale);
+    applied_target_q_ = party_mimic::ApplyC7ResidualControl(
+        raw_target, q_arr, qd_arr, fk, unified_est_vel_w_, unified_window_, locogen_.current_cmd(),
+        locogen_.current_amp(), locogen_.mode(), unified_conf_.c7);
+  } else {
+    for (int i = 0; i < num_joints_ && i < party_mimic::kUnifiedJoints; ++i) {
+      const size_t ui = static_cast<size_t>(i);
+      applied_target_q_[ui] = static_cast<double>(actions_[ui]) * action_scale_(i) +
+                              joint_conf_.init_state(i);
+    }
   }
 }
 
@@ -1473,7 +1686,9 @@ my_ros2_proto::msg::JointCommand PartyMimicController::GetJointCmdData() {
   for (int i = 0; i < num_joints_; ++i) {
     const size_t ui = static_cast<size_t>(i);
     double pos_des =
-        static_cast<double>(actions_[ui]) * action_scale_(i) + joint_conf_.init_state(i);
+        (i < party_mimic::kUnifiedJoints)
+            ? applied_target_q_[ui]
+            : (static_cast<double>(actions_[ui]) * action_scale_(i) + joint_conf_.init_state(i));
     if (has_joint_limits_) {
       pos_des = std::clamp(pos_des, joint_pos_min_(i), joint_pos_max_(i));
     }
