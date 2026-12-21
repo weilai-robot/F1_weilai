@@ -7,7 +7,7 @@
 | 配置值 | 策略子目录 | 训练实验 |
 |---|---|---|
 | `"4651"` | `v4651/` | `SL46-40k` + `R51-80k` 速度门控融合 (`super_29_4651.onnx`，切换带 `0.85–1.05 m/s`，468D) |
-| `"6.5run"` | `v65run/` | `6.5`（原地 469D run_mode）+ `6.5b`（前向慢跑 468D）单一路由 ONNX (`super_29_65run.onnx`，`run_mode >= 0.5` 原地 / `< 0.5` 前向，469D) |
+| `"6.5run"` | `v65run/` | `6.5`（原地 469D run_mode）+ `7.3`（前向慢跑 468D）单一路由 ONNX (`super_29_65run.onnx`，`run_mode >= 0.5` 原地 / `< 0.5` 前向，469D) |
 
 每个目录中的 `super_29.onnx`（6.5run 为 `super_29_65run.onnx`）和 `params.yaml` 配套使用。参数文件记录模型和原始权重的 SHA-256、
 训练关节顺序、默认姿态、逐关节动作缩放和 PD 参数。安装目录已有对应文件时，修改配置后重启生效。
@@ -35,7 +35,7 @@ python tools/replay_f1_rt_deploy_sim.py --model 6.5run --forward-speed 0.60 --af
 
 控制器在独立线程以 50 Hz 推理，主循环以 1 kHz 发布最新关节命令。ONNX 接收 `obs[1,468]`（`4651`，`run_mode` 之前的旧接口）或 `obs[1,469]`（`6.5run`，末尾多一维 `run_mode`），依次为骨盆重力投影、
 骨盆角速度、相对关节角、关节角速度和上一拍动作。这五个观测项各包含从旧到新的五帧，
-末尾接 `[vx, vy, wz]`（`6.5run` 为 `[vx, vy, wz, run_mode]`，`run_mode >= 0.5` 路由到 6.5 原地分支、`< 0.5` 路由到 6.5b 前向分支）。输出 `actions[1,29]` 与参数文件的关节顺序一致。
+末尾接 `[vx, vy, wz]`（`6.5run` 为 `[vx, vy, wz, run_mode]`，`run_mode >= 0.5` 路由到 6.5 原地分支、`< 0.5` 路由到 7.3 前向分支）。输出 `actions[1,29]` 与参数文件的关节顺序一致。
 
 真机配置在上位机对上身 IMU 的陀螺仪和加速度计运行持续门控 Mahony 重力估计（`gravity_source: accel_gyro_filter`），
 消除 DCU 固件四元数假倾角偏置，再经腰部关节运动学反算骨盆观测；仿真配置直接使用骨盆 IMU 四元数（`gravity_source: quat`）。
