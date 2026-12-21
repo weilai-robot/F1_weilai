@@ -24,8 +24,6 @@ In `super_29`, hold **LB** and push the left stick forward past the dead zone. T
 
 From `stand`, press **RT** once to run the timed `super_29` walk. By default the controller commands zero for 5 seconds, commands `rt_walk_conf.forward_speed` (default 0.60 m/s) forward for 5 seconds, then commands zero for 8 seconds and holds active-balancing zero-command stand in `super_29` (instead of automatically switching to open-loop `stand`). Release RT before triggering another run. Press **A** to return to `stand` or **START** to switch to `idle`.
 
-From `stand`, press **LT** once to run the timed `super_29` in-place stepping flow: the controller waits at zero speed for `lt_jog_conf.wait_seconds` (default 5 s), steps in place with `run_mode=1` for `lt_jog_conf.jog_seconds` (default 5 s), then holds zero-command stand for `lt_jog_conf.settle_seconds` (default 8 s). This flow requires the 469D `6.5run` model; with the 468D `4651` model (no `run_mode` input) it is ignored with a warning. Release LT before triggering another run.
-
 Status description:
 
 -Idle state, no torque output from the joint

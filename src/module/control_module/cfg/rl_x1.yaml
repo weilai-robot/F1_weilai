@@ -14,13 +14,6 @@ rt_walk_conf:
   forward_speed: 0.60          # RT 行走目标速度 [m/s]；代码硬限 [-0.70, 1.10]（正前进/负后退/0原站，独立于摇杆限幅；真机常用 0.50~0.80）
   accel_seconds: 0.0           # RT 起步加速时长 [s]；代码硬限 [0.0, 2.0]（0 为瞬时阶跃，当前 0.0；仅作用于起步加速，减速回零仍按 command_conf.slew_per_second 平滑刹车）
   auto_return_stand: false     # 停稳后是否自动切回开环 stand；取值 true/false（真机建议 false：保持 super_29 主动平衡，按 A 手动回 stand）
-lt_jog_trigger_topic: /super_29_lt_trigger
-# LT 定时原地小跑参数（0 速等待 → 原地踏步 run_mode=1 → 零速停稳；需 469D 6.5run 模型）
-lt_jog_conf:
-  wait_seconds: 5.0            # 原地踏步前零速等待时长 [s]；代码要求 >= 0.0
-  jog_seconds: 5.0             # 原地踏步持续时长 [s]；代码要求 >= 0.0
-  settle_seconds: 8.0          # 踏步结束切回零速站立的停稳时长 [s]；代码要求 >= 0.0
-  auto_return_stand: false     # 停稳后是否自动切回开环 stand；建议 false（保持 super_29 主动平衡）
 sub_imu_data_name: /imu/data            # IMU数据
 sub_joint_state_name: /joint_states     # 关节数据
 sub_actuator_cmd_name: /actuator_cmd    # super_29 诊断记录的电机层指令
@@ -338,15 +331,15 @@ controllers:
         - right_ankle_roll_joint
 
   super_29:
-    # 一行切换策略版本（可选 "6.5run" / "4651"，修改后重启生效，无需重新编译）
-    active_model: "6.5run"
+    # 一行切换策略版本（可选 "7.3" / "4651"，修改后重启生效，无需重新编译）
+    active_model: "7.3"
     models:
+      "7.3":
+        params_file: cfg/control_module/policy/super_29/v7.3/params.yaml
+        policy_file: cfg/control_module/policy/super_29/v7.3/super_29.onnx
       "4651":
         params_file: cfg/control_module/policy/super_29/v4651/params.yaml
         policy_file: cfg/control_module/policy/super_29/v4651/super_29_4651.onnx
-      "6.5run":
-        params_file: cfg/control_module/policy/super_29/v65run/params.yaml
-        policy_file: cfg/control_module/policy/super_29/v65run/super_29_65run.onnx
     handover_seconds: 0.2
     feedback_timeout_ms: 100
     imu_conf:

@@ -231,7 +231,7 @@ void Super29Controller::Init(const YAML::Node& cfg) {
   command_min_ = ReadArray<3>(command, "min");
   command_max_ = ReadArray<3>(command, "max");
   command_slew_ = ReadArray<3>(command, "slew_per_second");
-  for (std::size_t i = 0; i < command_min_.size(); ++i) {
+  for (std::size_t i = 0; i < command_.size(); ++i) {
     if (command_min_[i] > 0.0 || command_max_[i] < 0.0 || command_slew_[i] <= 0.0) {
       throw std::runtime_error("super_29: invalid velocity command bounds");
     }
@@ -262,31 +262,23 @@ void Super29Controller::Init(const YAML::Node& cfg) {
   const auto output_type = session_->GetOutputTypeInfo(0);
   const auto input = input_type.GetTensorTypeAndShapeInfo();
   const auto output = output_type.GetTensorTypeAndShapeInfo();
-  const auto input_shape = input.GetShape();
-  const bool input_shape_ok =
-      input_shape.size() == 2 && input_shape[0] == 1 &&
-      (input_shape[1] == static_cast<int64_t>(Super29Observation::kHistorySize + 3) ||
-       input_shape[1] == static_cast<int64_t>(Super29Observation::kHistorySize + 4));
-  if (!input_shape_ok ||
+  if (input.GetShape() != std::vector<int64_t>{1, Super29Observation::kInputSize} ||
       output.GetShape() != std::vector<int64_t>{1, kJoints} ||
       input.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT ||
       output.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT) {
-    throw std::runtime_error("super_29: expected float32 obs[1,468 or 469] -> actions[1,29]");
+    throw std::runtime_error("super_29: expected float32 obs[1,468] -> actions[1,29]");
   }
-  input_size_ = static_cast<std::size_t>(input_shape[1]);
-  goal_dim_ = input_size_ - Super29Observation::kHistorySize;
-  supports_inplace_ = goal_dim_ == 4;
   try {
-    diagnostics_ = std::make_unique<Super29Diagnostics>(joint_names_, input_size_);
+    diagnostics_ = std::make_unique<Super29Diagnostics>(joint_names_);
   } catch (const std::exception& error) {
     AIMRT_ERROR("super_29 cannot start diagnostics: {}", error.what());
   }
   inference_worker_ = std::jthread([this](std::stop_token stop) { InferenceLoop(stop); });
   AIMRT_INFO(
-      "Loaded super_29 [model={}, sha={}]: policy={}, 29 joints, five proprio frames ({}D), 50 Hz, "
+      "Loaded super_29 [model={}, sha={}]: policy={}, 29 joints, five proprio frames, 50 Hz, "
       "IMU frame {}, gravity_source {}, ankle_guard {}, "
       "lumbar_guard(roll=[{:+.3f},{:+.3f}],pitch=[{:+.3f},{:+.3f}],debounce={}ticks)",
-      active_model, onnx_sha_short, policy_path, input_size_, frame, gravity_source,
+      active_model, onnx_sha_short, policy_path, frame, gravity_source,
       ankle_cfg.enabled ? "on" : "off", lumbar_guard_.roll_min, lumbar_guard_.roll_max,
       lumbar_guard_.pitch_min, lumbar_guard_.pitch_max, lumbar_guard_.debounce_ticks);
 }
@@ -319,7 +311,6 @@ void Super29Controller::RestartController() {
   history_.Reset();
   command_.fill(0.0);
   automatic_forward_.reset();
-  automatic_inplace_ = false;
   action_.fill(0.0f);
   tick_ = handover_tick_ = handover_steps_ = lumbar_limit_ticks_ = 0;
   started_ = has_previous_ = logged_imu_check_ = false;
@@ -469,10 +460,7 @@ void Super29Controller::QueueInference(Clock::time_point now) {
     joy_fresh = command_received_ != Clock::time_point{} &&
                 now - command_received_ <= command_timeout_;
     if (handover_tick_ >= handover_steps_) {
-      if (automatic_inplace_ && supports_inplace_) {
-        // LT 原地踏步：速度指令强制归零，由第 4 维 run_mode=1 路由到原地分支。
-        requested.fill(0.0);
-      } else if (automatic_forward_) {
+      if (automatic_forward_) {
         requested[0] = *automatic_forward_;
         use_automatic_forward = true;
       } else if (joy_fresh) {
@@ -483,7 +471,7 @@ void Super29Controller::QueueInference(Clock::time_point now) {
   if (!std::all_of(requested.begin(), requested.end(), [](double x) { return std::isfinite(x); })) {
     requested.fill(0.0);
   }
-  for (std::size_t i = 0; i < 3; ++i) {
+  for (std::size_t i = 0; i < command_.size(); ++i) {
     // 摇杆控制严格保持 command_conf.min/max 限幅与 slew_per_second 不变；
     // RT 定时行走的 vx 直接按 YAML 的 rt_walk_conf.forward_speed 与 accel_seconds 生效。
     const double lo =
@@ -505,9 +493,6 @@ void Super29Controller::QueueInference(Clock::time_point now) {
       command_[i] = MoveTowards(command_[i], target, command_slew_[i] / kPolicyHz);
     }
   }
-  // 第 4 维 run_mode：仅 469D 模型使用；LT 原地踏步完成 200 ms 交接后置 1，其余保持 0。
-  command_[3] =
-      (supports_inplace_ && automatic_inplace_ && handover_tick_ >= handover_steps_) ? 1.0 : 0.0;
 
   Super29Observation::Frame frame;
   auto out = std::copy(gravity_.begin(), gravity_.end(), frame.begin());
@@ -518,7 +503,7 @@ void Super29Controller::QueueInference(Clock::time_point now) {
   out = std::copy(dq_.begin(), dq_.end(), out);
   std::copy(action_.begin(), action_.end(), out);
   history_.Push(frame);
-  history_.Pack(command_, goal_dim_, input_);
+  history_.Pack(command_, input_);
 
   InferenceRequest next{generation_, input_, std::nullopt, nullptr, nullptr};
   const auto elapsed = now - diagnostics_started_;
@@ -531,6 +516,7 @@ void Super29Controller::QueueInference(Clock::time_point now) {
     diag.requested_frame = diagnostics_requested_frames_++;
     diag.joy_fresh = joy_fresh;
     diag.requested = requested;
+    std::copy_n(input_.end() - 3, 3, diag.command.begin());
     diag.imu_quaternion = imu_quaternion_;
     diag.imu_gyro = imu_gyro_;
     diag.imu_accel = imu_accel_;
@@ -539,7 +525,6 @@ void Super29Controller::QueueInference(Clock::time_point now) {
     diag.position = q_;
     diag.velocity = dq_;
     diag.effort = joint_effort_;
-    std::copy_n(command_.begin(), 3, diag.command.begin());
     const auto& last_cmd = !started_ && has_previous_ ? previous_ : output_;
     std::copy_n(last_cmd.position.begin(), kJoints, diag.previous_cmd_position.begin());
     std::copy_n(last_cmd.velocity.begin(), kJoints, diag.previous_cmd_velocity.begin());
@@ -578,7 +563,7 @@ void Super29Controller::QueueInference(Clock::time_point now) {
 
 void Super29Controller::InferenceLoop(std::stop_token stop) {
   const auto memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
-  const int64_t input_shape[]{1, static_cast<int64_t>(input_size_)};
+  const int64_t input_shape[]{1, Super29Observation::kInputSize};
   const int64_t output_shape[]{1, kJoints};
   const char* input_name = "obs";
   const char* output_name = "actions";
@@ -595,7 +580,7 @@ void Super29Controller::InferenceLoop(std::stop_token stop) {
     Clock::time_point inference_start{};
     try {
       auto input = Ort::Value::CreateTensor<float>(memory, request.input.data(),
-                                                   input_size_, input_shape, 2);
+                                                   request.input.size(), input_shape, 2);
       auto output = Ort::Value::CreateTensor<float>(memory, result.actions.data(),
                                                     result.actions.size(), output_shape, 2);
       inference_start = Clock::now();

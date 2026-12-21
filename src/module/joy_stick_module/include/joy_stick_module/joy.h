@@ -46,7 +46,6 @@ struct JoyStruct {
   std::vector<double> axis;
   std::vector<int32_t> buttons;
   std::optional<float> right_trigger;
-  std::optional<float> left_trigger;
 };
 
 class Joy {

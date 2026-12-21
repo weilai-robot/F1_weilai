@@ -24,8 +24,6 @@ jstest-gtk
 
 在 `stand` 下按一次 **RT**（右扳机）可运行 `super_29` 的定时前进流程。默认进入行走后先保持零指令 5 秒，再以 `rt_walk_conf.forward_speed`（默认 0.60 m/s）前进 5 秒，速度指令归零稳态收敛 8 秒后结束定时流程并保持在 `super_29` 零速主动平衡站立（避免直接切回开环 `stand` 失稳）。再次触发前需要松开 RT。流程中或结束后可以按 **A** 切回 `stand`，或按 **START** 切到 `idle`。
 
-在 `stand` 下按一次 **LT**（左扳机）可运行 `super_29` 的定时原地踏步流程：先零速等待 `lt_jog_conf.wait_seconds`（默认 5 秒），再以 `run_mode=1` 原地踏步 `lt_jog_conf.jog_seconds`（默认 5 秒），随后零速停稳 `lt_jog_conf.settle_seconds`（默认 8 秒）并保持在 `super_29` 零速主动平衡站立。该流程需要 469D 的 `6.5run` 模型；使用无 `run_mode` 输入的 `4651` 模型时会被忽略并打印告警。再次触发前需要松开 LT。
-
 状态说明：
 
 - idle：空闲状态，关节没有力矩输出

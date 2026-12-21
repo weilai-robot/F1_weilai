@@ -62,7 +62,6 @@ class JoyStickModule : public aimrt::ModuleBase {
   std::vector<TwistPub> twist_pubs_;
   std::vector<ServiceClient> srv_clients_;
   aimrt::channel::PublisherRef rt_trigger_pub_;
-  aimrt::channel::PublisherRef lt_trigger_pub_;
 
   uint32_t freq_{};
 };
