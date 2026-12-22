@@ -126,6 +126,14 @@ void JoyStickModule::MainLoop() {
         }
         ret &= joy_data.buttons[button];
       }
+      if (ret) {
+        for (const auto& axis_kv : twist_pub.axis) {
+          if (axis_kv.second >= joy_data.axis.size()) {
+            ret = false;
+            break;
+          }
+        }
+      }
       if (ret && limiter_) {
         array_t target_pos;
         target_pos.resize(joy_data.axis.size());

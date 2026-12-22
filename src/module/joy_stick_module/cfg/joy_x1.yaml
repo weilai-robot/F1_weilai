@@ -27,7 +27,7 @@ float_pubs:
 #                 float64 z
 twist_pubs:
   - topic_name: /cmd_vel
-    buttons: [4]
+    buttons: []    # 无需按住 LB，直接推左摇杆即发布速度（如需恢复使能键改为 [4]）
     axis:
       linear-x: 1
       linear-y: 0
