@@ -42,5 +42,5 @@ twist_pubs:
       linear-x: 1
       linear-y: 0
       angular-z: 3
-    # 前推使用这个速度区间，摇杆回中发零。由 super_29 限制加减速。
-    forward_speed_range: [0.30, 0.60]
+    # 全向摇杆输出保持 0 起点连续 [-1, 1]（已移除 forward_speed_range，避免前推起跳导致慢走/斜跑不对称）；
+    # 实际速度范围与加减速斜率统一由 super_29.command_conf 控制。
