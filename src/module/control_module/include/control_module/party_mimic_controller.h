@@ -100,6 +100,7 @@ class PartyMimicController : public ControllerBase {
   void LoadModel();
   void LoadUnifiedLocoGenModel(const std::string& harmonics_yaml);
   double ReadForwardCommand() const;
+  double ComputeAutoScriptCommand(int step_idx);
   bool UpdateStateEstimation(bool apply_imu_filter = true, bool step_cf = false);
   void InitImuCalibrationFromStationary();
   void StepComplementaryFilter(const party_mimic::Vec3d& w_corr, const party_mimic::Vec3d& raw_a,
@@ -180,6 +181,14 @@ class PartyMimicController : public ControllerBase {
     std::string harmonics_file;
     double cmd_vel_scale = 1.0;        // maps joystick linear.x -> forward speed m/s
     double cmd_timeout_s = 0.3;        // >0: snap cmd to 0 if no /cmd_vel_limiter received within timeout
+    // Optional built-in deterministic speed script (runs automatically on entering pm_unified)
+    bool auto_script_enabled = false;
+    double auto_handover_s = 0.20;
+    double auto_start_speed = 0.50;
+    double auto_start_hold_s = 0.70;
+    double auto_accel_end_s = 2.00;
+    double auto_target_speed = 0.80;
+    double auto_cruise_s = 2.00;
     double vel_filter_tau_s = 0.06;    // kinematic stance velocity LPF time constant
     double vel_contact_height_scale = 0.015;
     party_mimic::UnifiedLocoGenConfig locogen;
@@ -213,6 +222,7 @@ class PartyMimicController : public ControllerBase {
   std::array<double, party_mimic::kUnifiedJoints> applied_target_q_{};
   std::atomic_bool unified_dance_requested_{false};
   std::atomic<int64_t> last_cmd_steady_ns_{0};
+  int auto_script_phase_ = -1;
   party_mimic::Vec3d unified_est_vel_w_{0.0, 0.0, 0.0};
 
   // Per-joint configuration vectors (in joint_names_ order, length J)

@@ -322,6 +322,19 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
     if (uc["harmonics_file"]) unified_conf_.harmonics_file = uc["harmonics_file"].as<std::string>();
     if (uc["cmd_vel_scale"]) unified_conf_.cmd_vel_scale = uc["cmd_vel_scale"].as<double>();
     if (uc["cmd_timeout_s"]) unified_conf_.cmd_timeout_s = uc["cmd_timeout_s"].as<double>();
+    if (uc["auto_script_enabled"]) {
+      unified_conf_.auto_script_enabled = uc["auto_script_enabled"].as<bool>();
+    }
+    if (uc["auto_handover_s"]) unified_conf_.auto_handover_s = uc["auto_handover_s"].as<double>();
+    if (uc["auto_start_speed"]) unified_conf_.auto_start_speed = uc["auto_start_speed"].as<double>();
+    if (uc["auto_start_hold_s"]) {
+      unified_conf_.auto_start_hold_s = uc["auto_start_hold_s"].as<double>();
+    }
+    if (uc["auto_accel_end_s"]) unified_conf_.auto_accel_end_s = uc["auto_accel_end_s"].as<double>();
+    if (uc["auto_target_speed"]) {
+      unified_conf_.auto_target_speed = uc["auto_target_speed"].as<double>();
+    }
+    if (uc["auto_cruise_s"]) unified_conf_.auto_cruise_s = uc["auto_cruise_s"].as<double>();
     if (uc["vel_filter_tau_s"]) unified_conf_.vel_filter_tau_s = uc["vel_filter_tau_s"].as<double>();
     if (uc["vel_contact_height_scale"]) {
       unified_conf_.vel_contact_height_scale = uc["vel_contact_height_scale"].as<double>();
@@ -420,7 +433,8 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
       "mount_rpy=[{:.2f},{:.2f},{:.2f}]), align_yaw={}, lead_in={}f, return_stand={}f, lpf={}, "
       "lumbar_limit_guard={} (pitch=[{:.3f},{:.3f}], roll=[{:.3f},{:.3f}], N={}), "
       "ankle_diamond_guard={} (k={:.2f}, soft=[{:.2f},{:.2f}], hard=[{:.2f},{:.2f}]), "
-      "unified={} (c7={}, vel_fb={}, run_sw=[{:.2f},{:.2f}], scale={:.2f}, timeout={:.2f}s), "
+      "unified={} (c7={}, vel_fb={}, run_sw=[{:.2f},{:.2f}], scale={:.2f}, timeout={:.2f}s, "
+      "auto_script={} [0->{:.2f}m/s in {:.1f}s, hold {:.1f}s]), "
       "diag_csv={} (dir='{}', max={}s)",
       onnx_conf_.policy_file, onnx_conf_.motion_file, raw_clip_.num_frames, raw_clip_.fps,
       num_joints_, history_steps_, goal_frames_, step_conf_.decimation,
@@ -436,8 +450,9 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
       ankle_safety_conf_.hi_soft, ankle_safety_conf_.lo_hard, ankle_safety_conf_.hi_hard,
       unified_conf_.enabled, unified_conf_.c7.enabled, unified_conf_.c7.use_vel_feedback,
       unified_conf_.locogen.run_switch_down, unified_conf_.locogen.run_switch_up,
-      unified_conf_.cmd_vel_scale, unified_conf_.cmd_timeout_s, diag_conf_.enabled,
-      diag_conf_.output_dir, diag_conf_.max_duration_s);
+      unified_conf_.cmd_vel_scale, unified_conf_.cmd_timeout_s, unified_conf_.auto_script_enabled,
+      unified_conf_.auto_target_speed, unified_conf_.auto_accel_end_s, unified_conf_.auto_cruise_s,
+      diag_conf_.enabled, diag_conf_.output_dir, diag_conf_.max_duration_s);
 }
 
 void PartyMimicController::LoadUnifiedLocoGenModel(const std::string& harmonics_yaml) {
@@ -505,6 +520,44 @@ double PartyMimicController::ReadForwardCommand() const {
   }
   std::shared_lock<std::shared_mutex> lock(joy_mutex_);
   return joy_data_.linear.x * unified_conf_.cmd_vel_scale;
+}
+
+double PartyMimicController::ComputeAutoScriptCommand(int step_idx) {
+  const double t = static_cast<double>(step_idx) / kMotionFps;
+  const double t_start = std::max(0.0, unified_conf_.auto_handover_s);
+  const double t_ramp0 = t_start + std::max(0.0, unified_conf_.auto_start_hold_s);
+  const double t_cruise0 = std::max(t_ramp0, unified_conf_.auto_accel_end_s);
+  const double t_stop = t_cruise0 + std::max(0.0, unified_conf_.auto_cruise_s);
+
+  int phase = 0;
+  double v = 0.0;
+  if (t < t_start) {
+    phase = 0;
+    v = 0.0;
+  } else if (t < t_ramp0) {
+    phase = 1;
+    v = unified_conf_.auto_start_speed;
+  } else if (t < t_cruise0) {
+    phase = 2;
+    const double frac = std::clamp((t - t_ramp0) / std::max(1e-6, t_cruise0 - t_ramp0), 0.0, 1.0);
+    v = unified_conf_.auto_start_speed +
+        frac * (unified_conf_.auto_target_speed - unified_conf_.auto_start_speed);
+  } else if (t < t_stop) {
+    phase = 3;
+    v = unified_conf_.auto_target_speed;
+  } else {
+    phase = 4;
+    v = 0.0;
+  }
+
+  if (phase != auto_script_phase_) {
+    auto_script_phase_ = phase;
+    static constexpr const char* kPhaseNames[] = {
+        "handover_stand", "smooth_start", "accel_ramp", "cruise", "brake_stop"};
+    AIMRT_INFO("[PartyMimic][AutoScript] t={:.2f}s (step={}) -> {} (cmd={:.2f} m/s)", t, step_idx,
+               kPhaseNames[phase], v);
+  }
+  return v;
 }
 
 bool PartyMimicController::TriggerUnifiedDance() {
@@ -631,6 +684,7 @@ void PartyMimicController::RestartController() {
   cf_last_steady_ns_ = 0;
   unified_dance_requested_.store(false, std::memory_order_release);
   last_cmd_steady_ns_.store(0, std::memory_order_release);
+  auto_script_phase_ = -1;
   ControllerBase::SetCmdData(geometry_msgs::msg::Twist{});
   unified_est_vel_w_ = {0.0, 0.0, 0.0};
   vel_est_.Reset();
@@ -1531,7 +1585,9 @@ void PartyMimicController::Update() {
                      runtime_.frame_index(), locogen_.current_cmd());
         }
       }
-      const double raw_cmd = ReadForwardCommand();
+      const double raw_cmd = unified_conf_.auto_script_enabled
+                                 ? ComputeAutoScriptCommand(runtime_.frame_index() + 1)
+                                 : ReadForwardCommand();
       (void)locogen_.Step(raw_cmd);
       unified_window_ = locogen_.BuildWindow12();
       std::vector<party_mimic::VecXd> w_jq(party_mimic::kUnifiedWindowFrames);

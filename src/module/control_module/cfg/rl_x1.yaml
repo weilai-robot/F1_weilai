@@ -529,8 +529,16 @@ controllers:
     unified_conf:
       enabled: True
       harmonics_file: cfg/control_module/policy/party_mimic/f1_unified_b8_locogen.yaml
-      cmd_vel_scale: 1.6            # 摇杆上限 0.5 x 1.6 = 0.80 m/s（首测纯走路安全区间；测跑时改 3.0 -> 1.50 m/s）
-      cmd_timeout_s: 0.30           # 超过 0.30s 未收到 /cmd_vel_limiter（如松开 LB 键）自动归零刹车停稳
+      cmd_vel_scale: 1.6            # 手动模式：摇杆上限 0.5 x 1.6 = 0.80 m/s（测跑时改 3.0 -> 1.50 m/s）
+      cmd_timeout_s: 0.30           # 超过 0.30s 未收到 /cmd_vel_limiter 自动归零刹车停稳
+      # 程序化自动走路脚本（True 时按 X 自动执行：0.2s 交接 -> 2.0s 内加速到 0.8 m/s -> 匀速走 2.0s -> 停稳；改 False 切回纯手柄）
+      auto_script_enabled: True
+      auto_handover_s: 0.20         # 0.0~0.2s 站立完成 200ms 交接
+      auto_start_speed: 0.50        # 起步速度 (forward4 标定下限)
+      auto_start_hold_s: 0.70       # 0.2~0.9s (35帧) 走 LocoGen 34帧 smoothstep 平滑起步到 0.50 m/s
+      auto_accel_end_s: 2.00        # 0.9~2.0s 线性加速到 0.80 m/s
+      auto_target_speed: 0.80       # 目标巡航速度 0.80 m/s
+      auto_cruise_s: 2.00           # 2.0~4.0s 匀速 0.80 m/s 走 2s，4.0s 归零刹车停稳（全程约 2.9m）
       cmd_deadband: 0.10            # <=0.10 m/s 视为零速停稳
       min_cmd_speed: 0.50           # forward4 验证起步下限 0.50 m/s
       max_cmd_speed: 1.50           # forward4 验证最高贴地跑速 1.50 m/s

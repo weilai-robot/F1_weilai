@@ -480,6 +480,7 @@ controllers:
       harmonics_file: cfg/control_module/policy/party_mimic/f1_unified_b8_locogen.yaml
       cmd_vel_scale: 1.0
       cmd_timeout_s: 0.0
+      auto_script_enabled: False
       cmd_deadband: 0.0
       min_cmd_speed: 0.0
       max_cmd_speed: 1.50
