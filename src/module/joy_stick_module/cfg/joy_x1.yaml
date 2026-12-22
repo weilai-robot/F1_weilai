@@ -7,7 +7,7 @@ float_pubs:
     buttons: [1]
   - topic_name: /stand_mode
     buttons: [0]
-  - topic_name: /walk_mode
+  - topic_name: /unified_mode    # X 键触发 PartyMimic 走/跑/查尔斯顿合一模式（从 stand 进入）；回退旧行走可改回 /walk_mode
     buttons: [2]
   - topic_name: /dance_mode      # Y 键触发 PartyMimic 舞蹈模式（从 stand 进入）
     buttons: [3]

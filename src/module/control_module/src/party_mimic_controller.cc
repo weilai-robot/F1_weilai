@@ -321,6 +321,7 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
     if (uc["enabled"]) unified_conf_.enabled = uc["enabled"].as<bool>();
     if (uc["harmonics_file"]) unified_conf_.harmonics_file = uc["harmonics_file"].as<std::string>();
     if (uc["cmd_vel_scale"]) unified_conf_.cmd_vel_scale = uc["cmd_vel_scale"].as<double>();
+    if (uc["cmd_timeout_s"]) unified_conf_.cmd_timeout_s = uc["cmd_timeout_s"].as<double>();
     if (uc["vel_filter_tau_s"]) unified_conf_.vel_filter_tau_s = uc["vel_filter_tau_s"].as<double>();
     if (uc["vel_contact_height_scale"]) {
       unified_conf_.vel_contact_height_scale = uc["vel_contact_height_scale"].as<double>();
@@ -419,7 +420,7 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
       "mount_rpy=[{:.2f},{:.2f},{:.2f}]), align_yaw={}, lead_in={}f, return_stand={}f, lpf={}, "
       "lumbar_limit_guard={} (pitch=[{:.3f},{:.3f}], roll=[{:.3f},{:.3f}], N={}), "
       "ankle_diamond_guard={} (k={:.2f}, soft=[{:.2f},{:.2f}], hard=[{:.2f},{:.2f}]), "
-      "unified={} (c7={}, vel_fb={}, run_sw=[{:.2f},{:.2f}], scale={:.2f}), "
+      "unified={} (c7={}, vel_fb={}, run_sw=[{:.2f},{:.2f}], scale={:.2f}, timeout={:.2f}s), "
       "diag_csv={} (dir='{}', max={}s)",
       onnx_conf_.policy_file, onnx_conf_.motion_file, raw_clip_.num_frames, raw_clip_.fps,
       num_joints_, history_steps_, goal_frames_, step_conf_.decimation,
@@ -435,8 +436,8 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
       ankle_safety_conf_.hi_soft, ankle_safety_conf_.lo_hard, ankle_safety_conf_.hi_hard,
       unified_conf_.enabled, unified_conf_.c7.enabled, unified_conf_.c7.use_vel_feedback,
       unified_conf_.locogen.run_switch_down, unified_conf_.locogen.run_switch_up,
-      unified_conf_.cmd_vel_scale, diag_conf_.enabled, diag_conf_.output_dir,
-      diag_conf_.max_duration_s);
+      unified_conf_.cmd_vel_scale, unified_conf_.cmd_timeout_s, diag_conf_.enabled,
+      diag_conf_.output_dir, diag_conf_.max_duration_s);
 }
 
 void PartyMimicController::LoadUnifiedLocoGenModel(const std::string& harmonics_yaml) {
@@ -486,7 +487,22 @@ void PartyMimicController::LoadUnifiedLocoGenModel(const std::string& harmonics_
   load_mat("run_coef_imag", unified_model_.run_im);
 }
 
+void PartyMimicController::SetCmdData(const geometry_msgs::msg::Twist joy_data) {
+  ControllerBase::SetCmdData(joy_data);
+  last_cmd_steady_ns_.store(NowSteadyNs(), std::memory_order_release);
+}
+
 double PartyMimicController::ReadForwardCommand() const {
+  if (unified_conf_.cmd_timeout_s > 0.0) {
+    const int64_t last_ns = last_cmd_steady_ns_.load(std::memory_order_acquire);
+    if (last_ns <= 0) {
+      return 0.0;
+    }
+    const double age_s = static_cast<double>(NowSteadyNs() - last_ns) * 1e-9;
+    if (age_s > unified_conf_.cmd_timeout_s) {
+      return 0.0;
+    }
+  }
   std::shared_lock<std::shared_mutex> lock(joy_mutex_);
   return joy_data_.linear.x * unified_conf_.cmd_vel_scale;
 }
@@ -614,6 +630,8 @@ void PartyMimicController::RestartController() {
   cf_g_ref_ = 9.81;
   cf_last_steady_ns_ = 0;
   unified_dance_requested_.store(false, std::memory_order_release);
+  last_cmd_steady_ns_.store(0, std::memory_order_release);
+  ControllerBase::SetCmdData(geometry_msgs::msg::Twist{});
   unified_est_vel_w_ = {0.0, 0.0, 0.0};
   vel_est_.Reset();
   std::fill(actions_.begin(), actions_.end(), 0.0f);

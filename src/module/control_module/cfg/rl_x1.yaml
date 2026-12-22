@@ -529,7 +529,8 @@ controllers:
     unified_conf:
       enabled: True
       harmonics_file: cfg/control_module/policy/party_mimic/f1_unified_b8_locogen.yaml
-      cmd_vel_scale: 1.0            # /cmd_vel_limiter linear.x 缩放（手柄上限 0.5 时可设 3.0 映射至 1.5 m/s）
+      cmd_vel_scale: 1.6            # 摇杆上限 0.5 x 1.6 = 0.80 m/s（首测纯走路安全区间；测跑时改 3.0 -> 1.50 m/s）
+      cmd_timeout_s: 0.30           # 超过 0.30s 未收到 /cmd_vel_limiter（如松开 LB 键）自动归零刹车停稳
       cmd_deadband: 0.10            # <=0.10 m/s 视为零速停稳
       min_cmd_speed: 0.50           # forward4 验证起步下限 0.50 m/s
       max_cmd_speed: 1.50           # forward4 验证最高贴地跑速 1.50 m/s

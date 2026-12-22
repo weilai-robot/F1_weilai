@@ -36,6 +36,7 @@ class PartyMimicController : public ControllerBase {
                          const std::unordered_map<std::string, int>& indices,
                          const std::map<std::string, double>& offsets);
   void StopLoggingWorker() override;
+  void SetCmdData(const geometry_msgs::msg::Twist joy_data) override;
   void SetImuData(const sensor_msgs::msg::Imu imu_data) override;
   bool TriggerUnifiedDance();
   bool is_unified_mode() const { return unified_conf_.enabled; }
@@ -178,6 +179,7 @@ class PartyMimicController : public ControllerBase {
     bool enabled = false;
     std::string harmonics_file;
     double cmd_vel_scale = 1.0;        // maps joystick linear.x -> forward speed m/s
+    double cmd_timeout_s = 0.3;        // >0: snap cmd to 0 if no /cmd_vel_limiter received within timeout
     double vel_filter_tau_s = 0.06;    // kinematic stance velocity LPF time constant
     double vel_contact_height_scale = 0.015;
     party_mimic::UnifiedLocoGenConfig locogen;
@@ -210,6 +212,7 @@ class PartyMimicController : public ControllerBase {
   std::array<party_mimic::UnifiedRefFrame, party_mimic::kUnifiedWindowFrames> unified_window_{};
   std::array<double, party_mimic::kUnifiedJoints> applied_target_q_{};
   std::atomic_bool unified_dance_requested_{false};
+  std::atomic<int64_t> last_cmd_steady_ns_{0};
   party_mimic::Vec3d unified_est_vel_w_{0.0, 0.0, 0.0};
 
   // Per-joint configuration vectors (in joint_names_ order, length J)
