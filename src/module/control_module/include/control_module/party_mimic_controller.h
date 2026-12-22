@@ -182,13 +182,12 @@ class PartyMimicController : public ControllerBase {
     double cmd_vel_scale = 1.0;        // maps joystick linear.x -> forward speed m/s
     double cmd_timeout_s = 0.3;        // >0: snap cmd to 0 if no /cmd_vel_limiter received within timeout
     // Optional built-in deterministic speed script (runs automatically on entering pm_unified)
+    struct AutoSegment {
+      double speed = 0.0;
+      double duration_s = 0.0;
+    };
     bool auto_script_enabled = false;
-    double auto_handover_s = 0.20;
-    double auto_start_speed = 0.50;
-    double auto_start_hold_s = 0.70;
-    double auto_accel_end_s = 2.00;
-    double auto_target_speed = 0.80;
-    double auto_cruise_s = 2.00;
+    std::vector<AutoSegment> auto_script_segments;
     double vel_filter_tau_s = 0.06;    // kinematic stance velocity LPF time constant
     double vel_contact_height_scale = 0.015;
     party_mimic::UnifiedLocoGenConfig locogen;

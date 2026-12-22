@@ -325,16 +325,17 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
     if (uc["auto_script_enabled"]) {
       unified_conf_.auto_script_enabled = uc["auto_script_enabled"].as<bool>();
     }
-    if (uc["auto_handover_s"]) unified_conf_.auto_handover_s = uc["auto_handover_s"].as<double>();
-    if (uc["auto_start_speed"]) unified_conf_.auto_start_speed = uc["auto_start_speed"].as<double>();
-    if (uc["auto_start_hold_s"]) {
-      unified_conf_.auto_start_hold_s = uc["auto_start_hold_s"].as<double>();
+    if (uc["auto_script_segments"]) {
+      unified_conf_.auto_script_segments.clear();
+      for (const auto& item : uc["auto_script_segments"]) {
+        auto pair = item.as<std::vector<double>>();
+        if (pair.size() != 2u || pair[1] < 0.0) {
+          throw std::runtime_error(
+              "PartyMimicController: each auto_script_segments entry must be [speed, duration_s]");
+        }
+        unified_conf_.auto_script_segments.push_back({pair[0], pair[1]});
+      }
     }
-    if (uc["auto_accel_end_s"]) unified_conf_.auto_accel_end_s = uc["auto_accel_end_s"].as<double>();
-    if (uc["auto_target_speed"]) {
-      unified_conf_.auto_target_speed = uc["auto_target_speed"].as<double>();
-    }
-    if (uc["auto_cruise_s"]) unified_conf_.auto_cruise_s = uc["auto_cruise_s"].as<double>();
     if (uc["vel_filter_tau_s"]) unified_conf_.vel_filter_tau_s = uc["vel_filter_tau_s"].as<double>();
     if (uc["vel_contact_height_scale"]) {
       unified_conf_.vel_contact_height_scale = uc["vel_contact_height_scale"].as<double>();
@@ -434,7 +435,7 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
       "lumbar_limit_guard={} (pitch=[{:.3f},{:.3f}], roll=[{:.3f},{:.3f}], N={}), "
       "ankle_diamond_guard={} (k={:.2f}, soft=[{:.2f},{:.2f}], hard=[{:.2f},{:.2f}]), "
       "unified={} (c7={}, vel_fb={}, run_sw=[{:.2f},{:.2f}], scale={:.2f}, timeout={:.2f}s, "
-      "auto_script={} [0->{:.2f}m/s in {:.1f}s, hold {:.1f}s]), "
+      "auto_script={} [{} segs]), "
       "diag_csv={} (dir='{}', max={}s)",
       onnx_conf_.policy_file, onnx_conf_.motion_file, raw_clip_.num_frames, raw_clip_.fps,
       num_joints_, history_steps_, goal_frames_, step_conf_.decimation,
@@ -451,8 +452,8 @@ void PartyMimicController::Init(const YAML::Node& cfg_node) {
       unified_conf_.enabled, unified_conf_.c7.enabled, unified_conf_.c7.use_vel_feedback,
       unified_conf_.locogen.run_switch_down, unified_conf_.locogen.run_switch_up,
       unified_conf_.cmd_vel_scale, unified_conf_.cmd_timeout_s, unified_conf_.auto_script_enabled,
-      unified_conf_.auto_target_speed, unified_conf_.auto_accel_end_s, unified_conf_.auto_cruise_s,
-      diag_conf_.enabled, diag_conf_.output_dir, diag_conf_.max_duration_s);
+      unified_conf_.auto_script_segments.size(), diag_conf_.enabled, diag_conf_.output_dir,
+      diag_conf_.max_duration_s);
 }
 
 void PartyMimicController::LoadUnifiedLocoGenModel(const std::string& harmonics_yaml) {
@@ -524,38 +525,22 @@ double PartyMimicController::ReadForwardCommand() const {
 
 double PartyMimicController::ComputeAutoScriptCommand(int step_idx) {
   const double t = static_cast<double>(step_idx) / kMotionFps;
-  const double t_start = std::max(0.0, unified_conf_.auto_handover_s);
-  const double t_ramp0 = t_start + std::max(0.0, unified_conf_.auto_start_hold_s);
-  const double t_cruise0 = std::max(t_ramp0, unified_conf_.auto_accel_end_s);
-  const double t_stop = t_cruise0 + std::max(0.0, unified_conf_.auto_cruise_s);
-
-  int phase = 0;
+  double acc = 0.0;
+  int phase = static_cast<int>(unified_conf_.auto_script_segments.size());
   double v = 0.0;
-  if (t < t_start) {
-    phase = 0;
-    v = 0.0;
-  } else if (t < t_ramp0) {
-    phase = 1;
-    v = unified_conf_.auto_start_speed;
-  } else if (t < t_cruise0) {
-    phase = 2;
-    const double frac = std::clamp((t - t_ramp0) / std::max(1e-6, t_cruise0 - t_ramp0), 0.0, 1.0);
-    v = unified_conf_.auto_start_speed +
-        frac * (unified_conf_.auto_target_speed - unified_conf_.auto_start_speed);
-  } else if (t < t_stop) {
-    phase = 3;
-    v = unified_conf_.auto_target_speed;
-  } else {
-    phase = 4;
-    v = 0.0;
+  for (size_t i = 0; i < unified_conf_.auto_script_segments.size(); ++i) {
+    acc += unified_conf_.auto_script_segments[i].duration_s;
+    if (t < acc - 1e-9) {
+      phase = static_cast<int>(i);
+      v = unified_conf_.auto_script_segments[i].speed;
+      break;
+    }
   }
-
   if (phase != auto_script_phase_) {
     auto_script_phase_ = phase;
-    static constexpr const char* kPhaseNames[] = {
-        "handover_stand", "smooth_start", "accel_ramp", "cruise", "brake_stop"};
+    const bool done = (phase >= static_cast<int>(unified_conf_.auto_script_segments.size()));
     AIMRT_INFO("[PartyMimic][AutoScript] t={:.2f}s (step={}) -> {} (cmd={:.2f} m/s)", t, step_idx,
-               kPhaseNames[phase], v);
+               done ? "brake_stop" : ("seg_" + std::to_string(phase)), v);
   }
   return v;
 }
