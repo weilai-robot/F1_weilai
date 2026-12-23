@@ -20,7 +20,7 @@ namespace xyber_utils {
 
 /**
  * @description: 退出路径诊断日志：stderr 直打 + 墙钟时间戳 + 立即 flush。
- * Shutdown 阶段 AimRT 日志后端可能已停止或缓冲未刷，LOG_*/AIMRT_* 不保证可见；
+ * Shutdown 阶段 AimRT 日志后端可能已停止或缓冲未刷，LOG 宏与 AIMRT 日志宏均不保证可见；
  * 本函数直接写 stderr，用于真机核对 Ctrl+C 是否走到下使能（DisableAllActuator）各步。
  * 统一前缀 [EXIT]，方便终端 grep。
  * @return {*}
