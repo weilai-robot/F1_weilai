@@ -9,7 +9,7 @@ rt_walk_conf:
   wait_seconds: 5.0            # 起步前零速等待时长 [s]；代码要求 >= 0.0（建议 >= 1.0）
   forward_seconds: 5.0         # 定时行走持续时长 [s]；代码要求 >= 0.0（含起步加速时间，建议 >= 2.0）
   settle_seconds: 8.0          # 行走后零速停稳时长 [s]；代码要求 >= 0.0（建议 >= 3.0）
-  forward_speed: 0.0  # V3-I: no automatic forward motion
+  forward_speed: 0.20  # V3-I RT target (m/s), offline validation pending
   accel_seconds: 0.0           # RT 起步加速时长 [s]；代码硬限 [0.0, 2.0]（0 为瞬时阶跃，当前 0.0；减速回零仍按 command_conf.slew_per_second 平滑刹车）
   auto_return_stand: false     # 停稳后是否自动切回 stand；取值 true/false（建议 false，保持 super_29 主动平衡）
 sub_imu_data_name: /imu/data            # IMU数据
