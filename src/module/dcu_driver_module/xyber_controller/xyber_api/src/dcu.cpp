@@ -145,10 +145,12 @@ bool Dcu::EnableActuator(const std::string& name) {
 }
 
 bool Dcu::DisableAllActuator() {
+  bool all_ok = true;
   for (const auto& [name, actr] : actuator_map_) {
-    if (!DisableActuator(name)) return false;
+    (void)actr;
+    if (!DisableActuator(name)) all_ok = false;
   }
-  return true;
+  return all_ok;
 }
 
 bool Dcu::DisableActuator(const std::string& name) {
@@ -156,6 +158,12 @@ bool Dcu::DisableActuator(const std::string& name) {
   if (!actr) {
     xyber_utils::LogExit("Dcu disable '%s' FAIL: actuator not found", name.c_str());
     return false;
+  }
+
+  if (actr->GetType() == ActuatorType::POWER_FLOW_L28 ||
+      actr->GetType() == ActuatorType::OMNI_PICKER) {
+    xyber_utils::LogExit("Dcu disable '%s' skipped (no enable gate)", name.c_str());
+    return true;
   }
 
   auto t0 = std::chrono::steady_clock::now();

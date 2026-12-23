@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstdarg>
@@ -27,6 +28,14 @@ namespace xyber_utils {
  */
 inline void LogExit(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 inline void LogExit(const char* fmt, ...) {
+  // 防止外层 tee/管道在 Ctrl+C 时先退出导致写 stderr 触发 SIGPIPE 杀掉进程，
+  // 从而中断后续 DisableAllActuator() 电机卸力。
+  static const bool kIgnoreSigpipeOnce = []() {
+    std::signal(SIGPIPE, SIG_IGN);
+    return true;
+  }();
+  (void)kIgnoreSigpipeOnce;
+
   struct timespec ts;
   clock_gettime(CLOCK_REALTIME, &ts);
   struct tm tmv;

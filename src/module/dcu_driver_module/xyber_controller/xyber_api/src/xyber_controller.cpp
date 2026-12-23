@@ -225,21 +225,22 @@ void XyberController::ClearError(const std::string& name) {
 bool XyberController::DisableAllActuator() {
   xyber_utils::LogExit("XyberController::DisableAllActuator begin (%zu slaves)", slave_map_.size());
   auto t_all = std::chrono::steady_clock::now();
+  bool all_ok = true;
   for (const auto& [name, slave] : slave_map_) {
     xyber_utils::LogExit("slave '%s' DisableAllActuator begin", name.c_str());
     auto t0 = std::chrono::steady_clock::now();
     if (!slave->DisableAllActuator()) {
-      xyber_utils::LogExit("slave '%s' DisableAllActuator FAILED (%lld ms)", name.c_str(),
-              xyber_utils::ElapsedMsSince(t0));
-      xyber_utils::LogExit("XyberController::DisableAllActuator ABORTED (failed slave above, "
-              "later slaves NOT disabled)");
-      return false;
+      xyber_utils::LogExit("slave '%s' DisableAllActuator FAILED (%lld ms), continuing remaining slaves",
+                           name.c_str(), xyber_utils::ElapsedMsSince(t0));
+      all_ok = false;
+    } else {
+      xyber_utils::LogExit("slave '%s' DisableAllActuator ok (%lld ms)", name.c_str(),
+                           xyber_utils::ElapsedMsSince(t0));
     }
-    xyber_utils::LogExit("slave '%s' DisableAllActuator ok (%lld ms)", name.c_str(), xyber_utils::ElapsedMsSince(t0));
   }
-  xyber_utils::LogExit("XyberController::DisableAllActuator done ret=true (%lld ms)",
-          xyber_utils::ElapsedMsSince(t_all));
-  return true;
+  xyber_utils::LogExit("XyberController::DisableAllActuator done ret=%s (%lld ms)",
+                       all_ok ? "true" : "false", xyber_utils::ElapsedMsSince(t_all));
+  return all_ok;
 }
 
 bool XyberController::DisableActuator(const std::string& name) {

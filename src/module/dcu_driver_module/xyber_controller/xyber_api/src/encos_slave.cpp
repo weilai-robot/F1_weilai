@@ -231,11 +231,12 @@ bool EncosSlave::EnableActuator(const std::string& name) {
 }
 
 bool EncosSlave::DisableAllActuator() {
+  bool all_ok = true;
   for (const auto& [name, actr] : actuator_map_) {
     (void)actr;
-    if (!DisableActuator(name)) return false;
+    if (!DisableActuator(name)) all_ok = false;
   }
-  return true;
+  return all_ok;
 }
 
 bool EncosSlave::DisableActuator(const std::string& name) {
