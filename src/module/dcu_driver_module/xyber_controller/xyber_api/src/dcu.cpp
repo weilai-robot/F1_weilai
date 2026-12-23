@@ -154,7 +154,7 @@ bool Dcu::DisableAllActuator() {
 bool Dcu::DisableActuator(const std::string& name) {
   auto actr = GetActautor(name);
   if (!actr) {
-    LogExit("Dcu disable '%s' FAIL: actuator not found", name.c_str());
+    xyber_utils::LogExit("Dcu disable '%s' FAIL: actuator not found", name.c_str());
     return false;
   }
 
@@ -175,12 +175,12 @@ bool Dcu::DisableActuator(const std::string& name) {
     if (ret == STATE_DISABLE) break;
   }
   if (ret == STATE_DISABLE) {
-    LogExit("Dcu disable '%s' confirmed (%zu polls, %lld ms)", name.c_str(), polls,
-            ElapsedMsSince(t0));
+    xyber_utils::LogExit("Dcu disable '%s' confirmed (%zu polls, %lld ms)", name.c_str(), polls,
+            xyber_utils::ElapsedMsSince(t0));
     return true;
   }
-  LogExit("Dcu disable '%s' TIMEOUT (power state still %u after %lld ms)", name.c_str(),
-          (unsigned)ret, ElapsedMsSince(t0));
+  xyber_utils::LogExit("Dcu disable '%s' TIMEOUT (power state still %u after %lld ms)", name.c_str(),
+          (unsigned)ret, xyber_utils::ElapsedMsSince(t0));
   return false;
 }
 

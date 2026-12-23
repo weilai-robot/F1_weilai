@@ -241,7 +241,7 @@ bool EncosSlave::DisableAllActuator() {
 bool EncosSlave::DisableActuator(const std::string& name) {
   auto actr = GetActautor(name);
   if (!actr) {
-    LogExit("EncosSlave disable '%s' FAIL: actuator not found", name.c_str());
+    xyber_utils::LogExit("EncosSlave disable '%s' FAIL: actuator not found", name.c_str());
     return false;
   }
 
@@ -261,12 +261,12 @@ bool EncosSlave::DisableActuator(const std::string& name) {
     if (ret == STATE_DISABLE) break;
   }
   if (ret == STATE_DISABLE) {
-    LogExit("EncosSlave disable '%s' confirmed (%zu polls, %lld ms)", name.c_str(), polls,
-            ElapsedMsSince(t0));
+    xyber_utils::LogExit("EncosSlave disable '%s' confirmed (%zu polls, %lld ms)", name.c_str(), polls,
+            xyber_utils::ElapsedMsSince(t0));
     return true;
   }
-  LogExit("EncosSlave disable '%s' TIMEOUT (power state still %u after %lld ms)",
-          name.c_str(), (unsigned)ret, ElapsedMsSince(t0));
+  xyber_utils::LogExit("EncosSlave disable '%s' TIMEOUT (power state still %u after %lld ms)",
+          name.c_str(), (unsigned)ret, xyber_utils::ElapsedMsSince(t0));
   return false;
 }
 
