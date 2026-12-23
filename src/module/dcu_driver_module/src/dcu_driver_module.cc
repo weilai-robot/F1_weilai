@@ -3,8 +3,11 @@
 
 #include "dcu_driver_module/dcu_driver_module.h"
 
+#include <chrono>
 #include <cmath>
 #include <ctime>
+// [诊断] 退出路径日志 helper（LogExit/ElapsedMsSince）：stderr 直打，Shutdown 阶段终端实时可见
+#include "dcu_driver_module/xyber_controller/xyber_api/include/internal/common_utils.h"
 #include "aimrt_module_ros2_interface/channel/ros2_channel.h"
 #include "my_ros2_proto/msg/joy_stick_data.hpp"
 #include "sensor_msgs/msg/imu.hpp"
@@ -71,13 +74,43 @@ bool DcuDriverModule::Start() {
 }
 
 void DcuDriverModule::Shutdown() {
+  auto t_shutdown = std::chrono::steady_clock::now();
+  xyber_utils::LogExit("DcuDriverModule::Shutdown enter");
+
   is_running_ = false;
   if (publish_thread_.joinable()) {
+    xyber_utils::LogExit("publish_thread join begin");
     publish_thread_.join();
+    xyber_utils::LogExit("publish_thread joined (%lld ms since Shutdown enter)",
+                         xyber_utils::ElapsedMsSince(t_shutdown));
   }
 
-  xyber_ctrl_->DisableAllActuator();
+  // [P0-1] 卸力前先加锁 rw_mtx_（挡住任何在途 JointCmdCallback 写竞争）并刷 10ms 零力矩 MIT，
+  // 洗清 PowerFlow/Encos 驱动器 RAM 中残留的 pd_stand/pd_zero 高刚度指令，防止下次不断电使能时猛甩。
+  {
+    std::lock_guard<std::mutex> lock(rw_mtx_);
+    xyber_utils::LogExit("Zero-torque MIT flush begin (%zu actuators, 10 ms)",
+                         actuator_name_list_.size());
+    for (const auto& name : actuator_name_list_) {
+      float cur_pos = xyber_ctrl_->GetPosition(name);
+      if (!std::isfinite(cur_pos)) cur_pos = 0.0f;
+      xyber_ctrl_->SetMitCmd(name, cur_pos, 0.0f, 0.0f, 0.0f, 0.0f);
+    }
+  }
+  std::this_thread::sleep_for(10ms);
+  xyber_utils::LogExit("Zero-torque MIT flush done (%lld ms since Shutdown enter)",
+                       xyber_utils::ElapsedMsSince(t_shutdown));
+
+  // 卸力：逐从站→逐执行器下发 STATE_DISABLE 并轮询确认（详见 XyberController/Slave 实现）
+  xyber_utils::LogExit("DisableAllActuator begin (expect per-actuator confirm logs)");
+  bool disable_ret = xyber_ctrl_->DisableAllActuator();
+  xyber_utils::LogExit("DisableAllActuator done ret=%d (%lld ms)", (int)disable_ret,
+                       xyber_utils::ElapsedMsSince(t_shutdown));
+
+  xyber_utils::LogExit("XyberController::Stop begin");
   xyber_ctrl_->Stop();
+  xyber_utils::LogExit("DcuDriverModule::Shutdown exit (total %lld ms)",
+                       xyber_utils::ElapsedMsSince(t_shutdown));
 }
 
 bool DcuDriverModule::InitDcu(YAML::Node& cfg_node) {
@@ -125,14 +158,35 @@ bool DcuDriverModule::InitDcu(YAML::Node& cfg_node) {
 
   // enable actuator and imu
   if (enable_actuator_) {
-    for (const auto name : actuator_name_list_) {
+    // [P0-1] 使能循环前先预刷 5ms 零力矩 MIT（兜底上次异常退出/崩溃未走 Shutdown 的残留），
+    // 并避免 PowerFlow 发送槽初值全 0（Encos 未使能时受门禁保护不受影响）。
+    for (const auto& name : actuator_name_list_) {
+      float cur_pos = xyber_ctrl_->GetPosition(name);
+      if (!std::isfinite(cur_pos)) cur_pos = 0.0f;
+      xyber_ctrl_->SetMitCmd(name, cur_pos, 0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    std::this_thread::sleep_for(5ms);
+
+    for (const auto& name : actuator_name_list_) {
       // clear any pre-existing fault first; a faulted motor ignores enable/MIT
       xyber_ctrl_->ClearError(name);
       if (!xyber_ctrl_->EnableActuator(name)) {
         ret = false;
+      } else {
+        // [P0-1] 每台使能成功后立即刷一次零力矩 MIT，将单台电机处于
+        // "已使能但尚未收到零力矩 MIT" 的暴露窗从 ~220ms 压缩至 <= 2ms。
+        float cur_pos = xyber_ctrl_->GetPosition(name);
+        if (!std::isfinite(cur_pos)) cur_pos = 0.0f;
+        xyber_ctrl_->SetMitCmd(name, cur_pos, 0.0f, 0.0f, 0.0f, 0.0f);
+        std::this_thread::sleep_for(2ms);
       }
     }
     if (!ret) {
+      // [P0-1] 部分使能失败时先回滚卸力并停总线，避免前面已使能的电机留在使能态
+      xyber_utils::LogExit(
+          "InitDcu EnableActuator partial failure: rolling back with DisableAllActuator + Stop");
+      xyber_ctrl_->DisableAllActuator();
+      xyber_ctrl_->Stop();
       AIMRT_ERROR_THROW("EnableActuator failed.");
       return false;
     }

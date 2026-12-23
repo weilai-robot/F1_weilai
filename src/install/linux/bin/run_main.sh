@@ -49,10 +49,31 @@ VERIFY_TIMEOUT="${VERIFY_TIMEOUT:-15}"
 AIMRT_PID=""
 
 # ===== [F1 新增] 实战防御（承接 F1 仓库原 run.sh 的两条修复）=====
-# 清掉之前可能由 root 跑残留的 FastDDS 共享内存段（否则 DDS 数据发不出）
-sudo rm -f /dev/shm/fastrtps_* 2>/dev/null
-# log 目录若被 root 占了，改回当前用户属主
-sudo chown -R "$(id -u):$(id -g)" "./log" 2>/dev/null
+# 仅在确实存在非当前用户属主残留文件时才尝试无交互 sudo -n，避免无免密 sudo 时
+# 在 set -m / 非前台进程组下操作 tty 触发 SIGTTOU (exit code 150)
+_uid="$(id -u)"
+_gid="$(id -g)"
+_need_shm_clean=0
+for _f in /dev/shm/fastrtps_*; do
+    [ -e "$_f" ] || continue
+    if [ "$(stat -c '%u' "$_f" 2>/dev/null || echo "$_uid")" != "$_uid" ]; then
+        _need_shm_clean=1
+        break
+    fi
+done
+if [ "$_need_shm_clean" = 1 ]; then
+    if ! sudo -n rm -f /dev/shm/fastrtps_* 2>/dev/null; then
+        echo "[run_main][WARN] 检测到其他用户属主的 /dev/shm/fastrtps_* 残留，无免密 sudo 无法自动清理；请先执行 sudo -v 后重试" >&2
+    fi
+else
+    rm -f /dev/shm/fastrtps_* 2>/dev/null || true
+fi
+# log 目录若被 root 等其他用户占了，仅在需要时无交互改回当前用户属主
+if [ -d "./log" ] && [ -n "$(find "./log" -maxdepth 2 ! -user "$_uid" -print -quit 2>/dev/null)" ]; then
+    if ! sudo -n chown -R "${_uid}:${_gid}" "./log" 2>/dev/null; then
+        echo "[run_main][WARN] ./log 下存在其他用户属主文件，无免密 sudo 无法自动 chown；请先执行 sudo -v 后重试" >&2
+    fi
+fi
 
 G=$'\033[32m'; Y=$'\033[33m'; R=$'\033[31m'; B=$'\033[36m'; N=$'\033[0m'
 log(){ echo "${B}[run_main]${N} $*"; }
