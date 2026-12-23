@@ -32,7 +32,8 @@
 #     (优先 checks/cfg_helper.py, 缺失时 awk 降级)
 
 set -u
-set -m
+# 注意: 禁止开启 set -m，保持 run.sh/run_main.sh/aimrt_main 在前台进程组以响应 Ctrl+C
+trap ':' INT
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${SCRIPT_DIR}" || exit 1
@@ -101,9 +102,9 @@ if [ -n "${ECAT_CPUS}" ]; then
     RUN_CMD=(taskset -c "${ECAT_CPUS}" "${RUN_CMD[@]}")
 fi
 
-"${RUN_CMD[@]}" > "${CLOSED_LIST}" 2> "${STDERR_LOG}" &
+setsid "${RUN_CMD[@]}" > "${CLOSED_LIST}" 2> "${STDERR_LOG}" </dev/null &
 DC_PID=$!
-echo "[ECAT] 抓包已启动: PID ${DC_PID}, 网口 ${IFNAME}, 分段 10s/文件"
+echo "[ECAT] 包装脚本 PID=$$, 抓包 dumpcap PID=${DC_PID}, 网口 ${IFNAME}, 分段 10s/文件"
 echo "[ECAT] 封口清单: ${CLOSED_LIST}"
 echo "[ECAT] 产物目录: ${CAP_DIR}"
 
@@ -114,15 +115,13 @@ if [ "${ECAT_MAX_MINUTES}" -gt 0 ] 2>/dev/null; then
         sleep "$((ECAT_MAX_MINUTES * 60))"
         if kill -0 "${DC_PID}" 2>/dev/null; then
             kill "${DC_PID}" 2>/dev/null
-            echo ""
-            echo "[ECAT] 录制已达 ${ECAT_MAX_MINUTES} 分钟上限, 自动停抓, 数据已冻结: ${CAP_DIR}"
         fi
-    ) &
+    ) </dev/null >/dev/null 2>&1 &
     TIMER_PID=$!
 fi
 
 stop_capture() {
-    [ -n "${TIMER_PID}" ] && kill "${TIMER_PID}" 2>/dev/null
+    if [ -n "${TIMER_PID}" ]; then pkill -P "${TIMER_PID}" 2>/dev/null; kill -9 "${TIMER_PID}" 2>/dev/null; fi
     if kill -0 "${DC_PID}" 2>/dev/null; then
         kill -INT "${DC_PID}" 2>/dev/null    # SIGINT: dumpcap 优雅停, 刷净缓冲再关文件
         sleep 1
@@ -144,3 +143,4 @@ echo "[ECAT] 控制程序退出 (code=${RC}), 停止抓包..."
 
 # ---- 6. 收尾停抓 ----
 # (脚本退出时 EXIT trap 触发 stop_capture)
+exit "${RC}"

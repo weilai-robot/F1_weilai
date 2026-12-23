@@ -29,7 +29,7 @@
 #     diag_run_console.log                                        # 本脚本自身执行留痕
 
 set -u
-set -m
+# 注意: 禁止开启 set -m，否则内层 run_main.sh/aimrt_main 会脱离前台进程组导致 Ctrl+C 无效
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${SCRIPT_DIR}" || exit 1
@@ -42,10 +42,15 @@ DIAG_DIR="./log/diag_runs/run_${TIMESTAMP}"
 mkdir -p "${DIAG_DIR}/cfg_snapshot"
 
 # 本脚本自身输出留痕（before/after 过程可追溯）——console_run 由正门承担, 此处是外层
-exec > >(tee -a "${DIAG_DIR}/diag_run_console.log") 2>&1
+exec > >(tee -i -a "${DIAG_DIR}/diag_run_console.log") 2>&1
 
 echo "[DIAG] 排障证据留存启动: 产物目录 ${DIAG_DIR}"
 echo "[DIAG] 开抓锚点: epoch=${START_EPOCH} iso=${START_ISO}"
+echo "[DIAG] 包装脚本 PID=$$ (Ctrl+C 可直接优雅停机并卸载电机+停抓包)"
+echo "[DIAG] 若终端 Ctrl+C 异常无响应，可在另一终端执行:"
+echo "[DIAG]   优雅停机(推荐): pkill -TERM -f 'run_main.sh'"
+echo "[DIAG]   查看全部相关进程: ps -eo pid,ppid,pgid,stat,args | grep -E 'run_with_|run_main|aimrt_main|dumpcap|tee ' | grep -v grep"
+echo "[DIAG]   强制全清(仅兜底，电机不卸力): pkill -9 -f 'run_with_diag_evidence|run_with_ecat_capture|run_main.sh|aimrt_main|dumpcap'"
 
 STOP_DONE=""
 DLOG(){ printf '%s\n' "$*" >> "${DIAG_DIR}/diag_run_console.log"; }
@@ -112,7 +117,8 @@ stop_diag() {
     ls -lh "${DIAG_DIR}" 2>/dev/null | while IFS= read -r l; do DLOG "$l"; done
 }
 
-trap stop_diag EXIT INT TERM HUP
+trap ':' INT
+trap stop_diag EXIT TERM HUP
 
 # ================= before 采集 =================
 
