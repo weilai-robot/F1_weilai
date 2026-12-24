@@ -260,6 +260,13 @@ joints:
   min_position: -0.4
   max_position: 0.4
   joint_pd_torque: true
-policy_file: super_29.onnx
-actor_sha256: c4943533e75461908199858d91d9a2caf57247f43351e7158659020af469380d
-onnx_sha256: 93b303aa77a0a949be06363e3332e4a3fab643c41e7488bacc5cfef04ad2d1ec
+onnx_sha256: 64e9739cbcb61df6edd56c81ee1bfc753b6e1dfc1e9055c73273059b9913d243
+merged_policy:
+  name: super_29_4687_g55_70.onnx
+  gate: vx_linear
+  v_lo_mps: 0.55
+  v_hi_mps: 0.7
+  walk_source: e:\F1\F1_supermimic\czy\sm_exp\artifacts\exp_sm_f1_4.6\SL46\deploy_super_29_40k
+  walk_onnx_sha256: 918d5154e23ce23316010b257eeb30d6e5d5fd00fb278752bdfe2c0a7d1ba262
+  run_source: e:\F1\F1_supermimic\czy\sm_exp\artifacts\exp_sm_f1_8\8.7\deploy_30k
+  run_onnx_sha256: 0a179bc42649fe05688acb9362f6a6204ce77afd48944c1f12457e4ca662daa7

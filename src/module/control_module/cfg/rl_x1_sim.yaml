@@ -324,8 +324,8 @@ controllers:
         - right_ankle_roll_joint
 
   super_29:
-    # 一行切换策略版本（可选 "7.3" / "4651" / "8.2" / "8.3"，修改后重启生效，无需重新编译）
-    active_model: "8.2"
+    # 一行切换策略版本（可选 "7.3" / "4651" / "4687"，修改后重启生效，无需重新编译）
+    active_model: "4687"
     models:
       "7.3":
         params_file: cfg/control_module/policy/super_29/v7.3/params.yaml
@@ -333,12 +333,9 @@ controllers:
       "4651":
         params_file: cfg/control_module/policy/super_29/v4651/params.yaml
         policy_file: cfg/control_module/policy/super_29/v4651/super_29_4651.onnx
-      "8.2":
-        params_file: cfg/control_module/policy/super_29/v8.2/params.yaml
-        policy_file: cfg/control_module/policy/super_29/v8.2/super_29.onnx
-      "8.3":
-        params_file: cfg/control_module/policy/super_29/v8.3/params.yaml
-        policy_file: cfg/control_module/policy/super_29/v8.3/super_29.onnx
+      "4687":
+        params_file: cfg/control_module/policy/super_29/v4687/params.yaml
+        policy_file: cfg/control_module/policy/super_29/v4687/super_29_4687.onnx
     handover_seconds: 0.2
     feedback_timeout_ms: 100
     imu_conf:
