@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iomanip>
 #include <limits>
+#include <utility>
 
 #include "control_module/global.h"
 
@@ -94,8 +95,9 @@ void WriteRow(std::ostream& csv, std::size_t index, const Super29DiagnosticFrame
 
 }  // namespace
 
-Super29Diagnostics::Super29Diagnostics(const std::vector<std::string>& joint_names)
-    : joint_names_(joint_names), queue_(kQueueSize),
+Super29Diagnostics::Super29Diagnostics(const std::vector<std::string>& joint_names,
+                                       std::string model_tag)
+    : joint_names_(joint_names), model_tag_(std::move(model_tag)), queue_(kQueueSize),
       worker_([this](std::stop_token stop) { Run(stop); }) {}
 
 Super29Diagnostics::~Super29Diagnostics() {
@@ -145,19 +147,21 @@ void Super29Diagnostics::Run(std::stop_token stop) {
       AIMRT_ERROR("super_29 diagnostics cannot create {}: {}", bin_directory.string(), ec.message());
       return false;
     }
+    // 文件名包含模型标识与 ONNX 短哈希（例如 8.7_0a179bc4），便于事后直接溯源实验数据。
+    const std::string tag_part = model_tag_.empty() ? "" : (model_tag_ + "_");
     if (index == 0) {
       // 首次建档使用本地可读时间 YYYYMMDD_HHMMSS；若同一秒内重入已存在同名文件则自动加序号防覆盖。
       const auto base_stamp = FormatSessionStamp(session);
       session_stamp = base_stamp;
       for (int suffix = 1;
-           fs::exists(directory / ("walk_diag_super29_" + session_stamp + ".csv"), ec) ||
-           fs::exists(bin_directory / ("tm_obs_input_super29_" + session_stamp + ".bin"), ec);
+           fs::exists(directory / ("walk_diag_super29_" + tag_part + session_stamp + ".csv"), ec) ||
+           fs::exists(bin_directory / ("tm_obs_input_super29_" + tag_part + session_stamp + ".bin"), ec);
            ++suffix) {
         session_stamp = base_stamp + "_" + std::to_string(suffix);
       }
     }
-    const auto csv_path = directory / ("walk_diag_super29_" + session_stamp + ".csv");
-    const auto bin_path = bin_directory / ("tm_obs_input_super29_" + session_stamp + ".bin");
+    const auto csv_path = directory / ("walk_diag_super29_" + tag_part + session_stamp + ".csv");
+    const auto bin_path = bin_directory / ("tm_obs_input_super29_" + tag_part + session_stamp + ".bin");
     const auto mode = index == 0 ? std::ios::trunc : std::ios::app;
     csv.open(csv_path, mode);
     bin.open(bin_path, mode | std::ios::binary);

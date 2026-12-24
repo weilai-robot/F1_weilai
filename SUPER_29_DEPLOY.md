@@ -1,14 +1,15 @@
 # F1 SuperMimic 29 关节行走
 
-`super_29` 的三套速度策略存放在 `src/module/control_module/policy/super_29/`。
+`super_29` 的四套速度策略存放在 `src/module/control_module/policy/super_29/`。
 真机使用 `rl_x1.yaml`，仿真使用 `rl_x1_sim.yaml`。两份配置中的
-`controllers.super_29.active_model` 当前均为 `"4687"`。
+`controllers.super_29.active_model` 当前均为 `"8.7"`。
 
 | 配置值 | 策略子目录 | 训练实验 |
 |---|---|---|
 | `"7.3"` | `v7.3/` | `exp_sm_f1_7.3`（前向慢跑 `deploy_30k`，468D） |
 | `"4651"` | `v4651/` | `SL46-40k` + `R51-80k` 速度门控融合 (`super_29_4651.onnx`，切换带 `0.85–1.05 m/s`，468D) |
 | `"4687"` | `v4687/` | `SL46-40k` + `8.7` 速度门控融合 (`super_29_4687.onnx`，切换带 `0.55–0.70 m/s`，468D) |
+| `"8.7"` | `v8.7/` | `exp_sm_f1_8.7`（全向慢跑 `deploy_30k`，468D） |
 
 每个目录中的 ONNX 模型和 `params.yaml` 配套使用。参数文件记录模型和原始权重的 SHA-256、
 训练关节顺序、默认姿态、逐关节动作缩放和 PD 参数。安装目录已有对应文件时，修改配置后重启生效。
@@ -50,10 +51,10 @@ python tools/replay_f1_rt_deploy_sim.py --model 7.3 --forward-speed 0.60 --after
 每次进入 `super_29` 自动记录接下来的 20 秒，50 Hz 正常推理时最多 1000 帧。
 退出后停止接收该次模式的新帧，后台写盘会处理已送入推理的帧。每次进入生成一对同名时间戳的文件：
 
-- `test_logs/data_csv/walk_diag_super29_<YYYYMMDD_HHMMSS>.csv` 记录时间、摇杆指令、原始 IMU、
+- `test_logs/data_csv/walk_diag_super29_<模型名>_<SHA前8位>_<YYYYMMDD_HHMMSS>.csv` 记录时间、摇杆指令、原始 IMU、
   骨盆观测、关节反馈、策略动作、限位前后目标、上一拍关节命令和腰腿电机力矩。
   真机电机数据来自启用 `actuator_debug` 的 DCU，缺失或过时的值写为 `nan`。
-- `test_logs/data_csv/t_m/tm_obs_input_super29_<YYYYMMDD_HHMMSS>.bin` 连续存放实际送入 ONNX 的
+- `test_logs/data_csv/t_m/tm_obs_input_super29_<模型名>_<SHA前8位>_<YYYYMMDD_HHMMSS>.bin` 连续存放实际送入 ONNX 的
   468 维 `float32` 输入。CSV 的 `bin_index` 从 0 开始，每帧在 BIN 中占 1872 字节。
 
 两类文件由后台线程写入。CSV 的 `requested_frame` 可用于识别采样缺口。

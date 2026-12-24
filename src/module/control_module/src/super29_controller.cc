@@ -1,10 +1,12 @@
 #include "control_module/super29_controller.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <limits>
 #include <set>
 #include <stdexcept>
+#include <utility>
 
 #include <eigen3/Eigen/Geometry>
 
@@ -269,7 +271,15 @@ void Super29Controller::Init(const YAML::Node& cfg) {
     throw std::runtime_error("super_29: expected float32 obs[1,468] -> actions[1,29]");
   }
   try {
-    diagnostics_ = std::make_unique<Super29Diagnostics>(joint_names_);
+    // 将 active_model 与 ONNX 短哈希拼入诊断文件名前缀，并清洗文件名非法字符。
+    std::string model_tag = active_model + "_" + onnx_sha_short;
+    for (char& ch : model_tag) {
+      const unsigned char uch = static_cast<unsigned char>(ch);
+      if (!(std::isalnum(uch) || ch == '.' || ch == '-' || ch == '_')) {
+        ch = '_';
+      }
+    }
+    diagnostics_ = std::make_unique<Super29Diagnostics>(joint_names_, std::move(model_tag));
   } catch (const std::exception& error) {
     AIMRT_ERROR("super_29 cannot start diagnostics: {}", error.what());
   }
