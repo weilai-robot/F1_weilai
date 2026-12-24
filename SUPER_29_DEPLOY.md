@@ -27,6 +27,7 @@ python tools/replay_f1_rt_deploy_sim.py --model 7.3 --forward-speed 0.60 --after
 - 按住 **LB** 启用摇杆。左杆前后、左右分别控制前进和侧移，右杆横向控制偏航。
 - 松开 **LB** 会开始减速至零。指令超过 200 ms 未更新时，控制器按同样的变化率减速。
 - 在 `stand` 下按一次 **RT**（右扳机）运行定时前进流程：零速等待 `rt_walk_conf.wait_seconds`（当前 1.0 s），以 `forward_speed`（当前 0.80 m/s）前进 `forward_seconds`（当前 4.0 s），再零速停稳 `settle_seconds`（当前 8.0 s）后保持在 `super_29` 主动平衡站立。松开 RT 后才能再次触发。
+- 在 `stand` 下按一次 **LT**（左扳机）运行带偏航闭环纠偏的定时直线前进流程：等待/行走/停稳时长与速度全部复用 `rt_walk_conf`，仅在前进阶段根据骨盆陀螺仪世界 Z 轴积分偏航角自动叠加偏航角速度 `wz`（左偏输出负 `wz`、右偏输出正 `wz`，参数由 `lt_yaw_hold_conf` 配置），保证直线前进；进入停稳阶段自动停止纠偏并平滑回零。松开 LT 后才能再次触发。
 - **A** 返回站立，**Back** 进入保持，**Start** 切到 idle。**X** 对应原行走控制器。
 
 绝对速度范围由 `rl_x1.yaml` 和 `rl_x1_sim.yaml` 的 `super_29.command_conf` 配置。

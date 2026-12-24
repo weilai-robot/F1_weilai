@@ -32,6 +32,14 @@ class Super29Controller final : public ControllerBase {
   void SetAutomaticForwardAccelSeconds(double accel_seconds) {
     rt_accel_seconds_ = accel_seconds;
   }
+  void SetAutomaticYawHold(bool enabled) { automatic_yaw_hold_ = enabled; }
+  void SetYawHoldParams(double kp, double kd, double deadband_deg, double max_yaw_rate) {
+    constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
+    yaw_hold_cfg_.kp = kp;
+    yaw_hold_cfg_.kd = kd;
+    yaw_hold_cfg_.deadband_rad = deadband_deg * kDegToRad;
+    yaw_hold_cfg_.max_yaw_rate = max_yaw_rate;
+  }
   bool ReadyForRtWalk() const {
     return started_ && fault_ == Fault::None && handover_tick_ >= handover_steps_;
   }
@@ -74,9 +82,20 @@ class Super29Controller final : public ControllerBase {
   Super29AnkleGuard ankle_guard_;
   std::array<double, 4> imu_quaternion_{};
   std::array<double, 3> imu_gyro_{}, imu_accel_{};
+  struct YawHoldInternalConfig {
+    double kp{1.5};
+    double kd{0.10};
+    double deadband_rad{1.0 * 3.14159265358979323846 / 180.0};
+    double max_yaw_rate{0.45};
+  };
   std::array<double, 3> command_{}, command_min_{}, command_max_{}, command_slew_{};
   std::optional<double> automatic_forward_;
-  double rt_accel_seconds_{0.0};  // RT 起步加速时长 [s]，范围 [0.0, 2.0]（<=0 表示无斜坡瞬时阶跃）
+  double rt_accel_seconds_{0.0};  // RT/LT 起步加速时长 [s]，范围 [0.0, 2.0]（<=0 表示无斜坡瞬时阶跃）
+  YawHoldInternalConfig yaw_hold_cfg_{};
+  bool automatic_yaw_hold_{false};   // LT Forward 阶段开启偏航纠偏标志
+  bool yaw_hold_was_active_{false};  // 用于在进入 Forward 首拍清零相对偏航角
+  double yaw_error_rad_{0.0};        // 相对起跑朝向的累计世界 Z 轴偏航角 [rad]（左偏为正）
+  double yaw_rate_world_{0.0};       // 当前世界垂直轴偏航角速度 [rad/s]
   Super29Observation history_;
   Super29Observation::Input input_{};
   my_ros2_proto::msg::JointCommand previous_, output_;
@@ -85,6 +104,7 @@ class Super29Controller final : public ControllerBase {
   std::unique_ptr<Ort::Env> ort_env_;
   std::unique_ptr<Ort::Session> session_;
   int decimation_;
+  double control_dt_{0.001};
   int tick_{}, handover_tick_{}, handover_steps_{}, lumbar_limit_ticks_{};
   double handover_seconds_{}, max_tilt_rad_{};
   std::chrono::milliseconds command_timeout_{}, feedback_timeout_{};

@@ -61,6 +61,9 @@ class ControlModule : public aimrt::ModuleBase {
   std::shared_ptr<Super29Controller> rt_walk_controller_;
   Super29RtTrigger rt_trigger_;
   bool rt_requested_{};
+  Super29RtTrigger lt_trigger_;
+  bool lt_requested_{};
+  bool lt_configured_{};
   Super29RtWalk rt_walk_;
 };
 

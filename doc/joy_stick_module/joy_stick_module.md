@@ -24,6 +24,8 @@ In `super_29`, hold **LB** and push the left stick forward past the dead zone. T
 
 From `stand`, press **RT** once to run the timed `super_29` walk. By default the controller commands zero for 5 seconds, commands `rt_walk_conf.forward_speed` (default 0.60 m/s) forward for 5 seconds, then commands zero for 8 seconds and holds active-balancing zero-command stand in `super_29` (instead of automatically switching to open-loop `stand`). Release RT before triggering another run. Press **A** to return to `stand` or **START** to switch to `idle`.
 
+From `stand`, press **LT** once to run the same timed forward walk (`rt_walk_conf`) with closed-loop yaw-hold correction (`lt_yaw_hold_conf`): during the forward phase the controller integrates pelvis world-vertical yaw rate and adds counter-yaw `wz` (negative when drifting left, positive when drifting right) to keep the robot moving straight. Release LT before triggering another run.
+
 Status description:
 
 -Idle state, no torque output from the joint

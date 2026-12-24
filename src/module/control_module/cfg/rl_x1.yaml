@@ -14,6 +14,13 @@ rt_walk_conf:
   forward_speed: 0.80          # RT 行走目标速度 [m/s]；代码硬限 [-0.70, 1.10]（正前进/负后退/0原站，独立于摇杆限幅；真机常用 0.50~0.80）
   accel_seconds: 0.0           # RT 起步加速时长 [s]；代码硬限 [0.0, 2.0]（0 为瞬时阶跃，当前 0.0；仅作用于起步加速，减速回零仍按 command_conf.slew_per_second 平滑刹车）
   auto_return_stand: false     # 停稳后是否自动切回开环 stand；取值 true/false（真机建议 false：保持 super_29 主动平衡，按 A 手动回 stand）
+lt_walk_trigger_topic: /super_29_lt_trigger
+# LT 定时直线行走偏航纠偏参数（其余等待/行走/停稳时长、速度、加速时间全部复用上方 rt_walk_conf；均支持现场改 YAML 重启生效）
+lt_yaw_hold_conf:
+  kp: 1.5                      # 偏航角比例纠偏增益 [rad/s per rad]；代码要求 >= 0.0（左偏给负 wz，右偏给正 wz）
+  kd: 0.10                     # 偏航角速度阻尼增益 [s]；代码要求 >= 0.0（抑制纠偏摆尾）
+  deadband_deg: 1.0            # 偏航软死区 [deg]；代码要求 >= 0.0（±1° 内忽略微小晃动）
+  max_yaw_rate: 0.45           # 最大纠偏角速度指令 [rad/s]；代码硬限 [0.0, 0.60]（且受 command_conf.min/max[2] 与 slew 保护）
 sub_imu_data_name: /imu/data            # IMU数据
 sub_joint_state_name: /joint_states     # 关节数据
 sub_actuator_cmd_name: /actuator_cmd    # super_29 诊断记录的电机层指令

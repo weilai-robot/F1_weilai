@@ -41,6 +41,12 @@ bool JoyStickModule::Initialize(aimrt::CoreRef core) {
         aimrt::channel::RegisterPublishType<std_msgs::msg::Float32>(rt_trigger_pub_);
       }
 
+      if (cfg_node["lt_walk_trigger_topic"]) {
+        const auto topic = cfg_node["lt_walk_trigger_topic"].as<std::string>();
+        lt_trigger_pub_ = core_.GetChannelHandle().GetPublisher(topic);
+        aimrt::channel::RegisterPublishType<std_msgs::msg::Float32>(lt_trigger_pub_);
+      }
+
       if (cfg_node["float_pubs"]) {
         for (const auto& pub : cfg_node["float_pubs"]) {
           FloatPub publisher;
@@ -128,6 +134,13 @@ void JoyStickModule::MainLoop() {
       // A negative sample marks a disconnected or unmapped controller.
       trigger.data = joy_data.right_trigger.value_or(-1.0f);
       aimrt::channel::Publish<std_msgs::msg::Float32>(rt_trigger_pub_, trigger);
+    }
+
+    if (lt_trigger_pub_) {
+      std_msgs::msg::Float32 trigger;
+      // 负值表示手柄断连或未映射，控制侧收到后安全进入停稳。
+      trigger.data = joy_data.left_trigger.value_or(-1.0f);
+      aimrt::channel::Publish<std_msgs::msg::Float32>(lt_trigger_pub_, trigger);
     }
 
     for (auto float_pub : float_pubs_) {

@@ -45,6 +45,15 @@ class Super29RtWalk {
   static constexpr double kMaxForwardSpeedMps = 1.10;
   static constexpr double kMinAccelSeconds = 0.0;
   static constexpr double kMaxAccelSeconds = 2.0;
+  static constexpr double kMaxYawHoldRateRadS = 0.60;
+
+  // LT 直线行走偏航闭环纠偏参数（其余等待/行走/停稳时长与速度全部复用 Config）。
+  struct YawHoldConfig {
+    double kp{1.5};               // 偏航角比例增益 [rad/s per rad]
+    double kd{0.10};              // 偏航角速度阻尼增益 [s]
+    double deadband_deg{1.0};     // 偏航软死区 [deg]
+    double max_yaw_rate{0.45};    // 纠偏最大角速度指令 [rad/s]
+  };
 
   // RT 定时前进流程参数（支持由 YAML 配置，默认完成后保持在 super_29 主动平衡站立）。
   struct Config {
@@ -61,9 +70,18 @@ class Super29RtWalk {
   void Configure(const Config& config) { config_ = config; }
   const Config& GetConfig() const { return config_; }
 
-  void Start(Clock::time_point now) { Enter(Phase::Waiting, now); }
-  void Cancel() { phase_ = Phase::Inactive; }
+  void Start(Clock::time_point now, bool yaw_hold = false) {
+    yaw_hold_ = yaw_hold;
+    Enter(Phase::Waiting, now);
+  }
+  void Cancel() {
+    phase_ = Phase::Inactive;
+    yaw_hold_ = false;
+  }
   bool Active() const { return phase_ != Phase::Inactive; }
+  bool YawHoldEnabled() const { return Active() && yaw_hold_; }
+  // 仅在 LT 流程的 Forward 行进阶段开启偏航闭环纠偏，等待与停稳阶段不输出偏航指令。
+  bool YawHoldActive() const { return phase_ == Phase::Forward && yaw_hold_; }
 
   // 在零速稳态收敛后再结束 RT 流程，避免高速中突切模式或盲切开环 stand 跌倒。
   Action Update(Clock::time_point now, bool joystick_connected, bool policy_ready) {
@@ -109,6 +127,7 @@ class Super29RtWalk {
 
   Config config_{};
   Phase phase_{Phase::Inactive};
+  bool yaw_hold_{false};
   Clock::time_point phase_started_{};
 };
 

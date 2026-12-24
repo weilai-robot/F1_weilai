@@ -238,6 +238,45 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
               }
             });
       }
+      if (cfg_node["lt_walk_trigger_topic"]) {
+        if (!super29) {
+          throw std::runtime_error("LT straight walk requires the super_29 controller");
+        }
+        rt_walk_controller_ = super29;
+        // LT 定时直线行走复用 rt_walk_conf 的时长/速度/加速配置，仅单独读取偏航纠偏参数。
+        Super29RtWalk::YawHoldConfig yaw_cfg;
+        if (const auto yaw_node = cfg_node["lt_yaw_hold_conf"]) {
+          if (yaw_node["kp"]) yaw_cfg.kp = yaw_node["kp"].as<double>();
+          if (yaw_node["kd"]) yaw_cfg.kd = yaw_node["kd"].as<double>();
+          if (yaw_node["deadband_deg"]) yaw_cfg.deadband_deg = yaw_node["deadband_deg"].as<double>();
+          if (yaw_node["max_yaw_rate"]) yaw_cfg.max_yaw_rate = yaw_node["max_yaw_rate"].as<double>();
+        }
+        if (!(std::isfinite(yaw_cfg.kp) && yaw_cfg.kp >= 0.0 &&
+              std::isfinite(yaw_cfg.kd) && yaw_cfg.kd >= 0.0 &&
+              std::isfinite(yaw_cfg.deadband_deg) && yaw_cfg.deadband_deg >= 0.0 &&
+              std::isfinite(yaw_cfg.max_yaw_rate) && yaw_cfg.max_yaw_rate >= 0.0 &&
+              yaw_cfg.max_yaw_rate <= Super29RtWalk::kMaxYawHoldRateRadS)) {
+          throw std::runtime_error(
+              "Invalid lt_yaw_hold_conf parameters (kp/kd/deadband_deg >= 0, max_yaw_rate [0.0, 0.60] rad/s)");
+        }
+        rt_walk_controller_->SetYawHoldParams(
+            yaw_cfg.kp, yaw_cfg.kd, yaw_cfg.deadband_deg, yaw_cfg.max_yaw_rate);
+        lt_configured_ = true;
+        AIMRT_INFO(
+            "super_29 LT straight walk configured (shares rt_walk_conf): "
+            "kp={:.2f}, kd={:.2f}, deadband={:.2f}deg, max_yaw_rate={:.2f}rad/s",
+            yaw_cfg.kp, yaw_cfg.kd, yaw_cfg.deadband_deg, yaw_cfg.max_yaw_rate);
+        subs_.push_back(core_.GetChannelHandle().GetSubscriber(cfg_node["lt_walk_trigger_topic"].as<std::string>()));
+        ret &= aimrt::channel::Subscribe<std_msgs::msg::Float32>(subs_.back(),
+            [this](const std::shared_ptr<const std_msgs::msg::Float32>& msg) {
+              const auto now = Super29RtTrigger::Clock::now();
+              std::lock_guard lock(pending_mutex_);
+              if (lt_trigger_.Observe(msg->data, now)) {
+                lt_requested_ = true;
+                pending_switch_.store(true);
+              }
+            });
+      }
       AIMRT_CHECK_ERROR_THROW(ret, "Subscribe failed.");
 
       // 控制器发布
@@ -316,12 +355,15 @@ bool ControlModule::MainLoop() {
 
       // 控制线程内应用切换请求：同周期完成状态切换 + 控制器复位 + 交接起点注入，避免线程竞争与首帧跳变
       bool rt_requested = false;
+      bool lt_requested = false;
       if (pending_switch_.exchange(false)) {
         std::vector<std::string> events;
         {
           std::lock_guard<std::mutex> lock(pending_mutex_);
           events.swap(pending_events_);
-          rt_requested = std::exchange(rt_requested_, false) && events.empty();
+          const bool no_events = events.empty();
+          rt_requested = std::exchange(rt_requested_, false) && no_events;
+          lt_requested = std::exchange(lt_requested_, false) && no_events;
         }
         for (const auto& ev : events) {
           if (apply_event(ev)) {
@@ -332,26 +374,36 @@ bool ControlModule::MainLoop() {
 
       if (rt_walk_controller_) {
         bool rt_connected = false;
-        if (rt_requested || rt_walk_.Active()) {
+        bool lt_connected = false;
+        if (rt_requested || lt_requested || rt_walk_.Active()) {
           std::lock_guard lock(pending_mutex_);
           rt_connected = rt_trigger_.Connected(now);
+          lt_connected = lt_configured_ && lt_trigger_.Connected(now);
         }
-        if (rt_requested && rt_connected && state_machine_.GetCurrentState() == "stand" &&
-            apply_event("/super_29_mode")) {
-          rt_walk_.Start(now);
-          AIMRT_INFO("super_29: RT walk started");
+        if (!rt_walk_.Active() && state_machine_.GetCurrentState() == "stand") {
+          if (rt_requested && rt_connected && apply_event("/super_29_mode")) {
+            rt_walk_.Start(now, false);
+            AIMRT_INFO("super_29: RT walk started");
+          } else if (lt_requested && lt_connected && apply_event("/super_29_mode")) {
+            rt_walk_.Start(now, true);
+            AIMRT_INFO("super_29: LT straight walk started (yaw hold enabled)");
+          }
         }
+        const bool active_connected = rt_walk_.YawHoldEnabled() ? lt_connected : rt_connected;
         const auto rt_action =
-            rt_walk_.Update(now, rt_connected, rt_walk_controller_->ReadyForRtWalk());
+            rt_walk_.Update(now, active_connected, rt_walk_controller_->ReadyForRtWalk());
         if (rt_action == Super29RtWalk::Action::ReturnStand) {
           if (apply_event("/stand_mode")) {
             rt_walk_.Cancel();
           }
         } else if (rt_action == Super29RtWalk::Action::FinishHold) {
+          const bool was_lt = rt_walk_.YawHoldEnabled();
           rt_walk_.Cancel();
-          AIMRT_INFO("super_29: RT walk finished, holding super_29 zero-command stand");
+          AIMRT_INFO("super_29: {} finished, holding super_29 zero-command stand",
+                     was_lt ? "LT straight walk" : "RT walk");
         }
         rt_walk_controller_->SetAutomaticForward(rt_walk_.ForwardCommand());
+        rt_walk_controller_->SetAutomaticYawHold(rt_walk_.YawHoldActive());
       }
 
       auto controller_names = state_machine_.GetCurrentControllerNames();

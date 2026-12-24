@@ -56,7 +56,8 @@ void ReadActuatorEffort(const std::shared_ptr<const Message>& message,
 }  // namespace
 
 Super29Controller::Super29Controller(bool use_sim_handles, int control_frequency)
-    : ControllerBase(use_sim_handles), decimation_(control_frequency / kPolicyHz) {
+    : ControllerBase(use_sim_handles), decimation_(control_frequency / kPolicyHz),
+      control_dt_(1.0 / static_cast<double>(control_frequency)) {
   if (control_frequency < kPolicyHz || control_frequency % kPolicyHz != 0) {
     throw std::runtime_error("super_29: control frequency must be a positive multiple of 50 Hz");
   }
@@ -321,6 +322,10 @@ void Super29Controller::RestartController() {
   history_.Reset();
   command_.fill(0.0);
   automatic_forward_.reset();
+  automatic_yaw_hold_ = false;
+  yaw_hold_was_active_ = false;
+  yaw_error_rad_ = 0.0;
+  yaw_rate_world_ = 0.0;
   action_.fill(0.0f);
   tick_ = handover_tick_ = handover_steps_ = lumbar_limit_ticks_ = 0;
   started_ = has_previous_ = logged_imu_check_ = false;
@@ -473,6 +478,18 @@ void Super29Controller::QueueInference(Clock::time_point now) {
       if (automatic_forward_) {
         requested[0] = *automatic_forward_;
         use_automatic_forward = true;
+        if (automatic_yaw_hold_) {
+          // LT 偏航闭环纠偏：左偏 (yaw_error_rad_ > 0) 时输出负 wz 向右修正，右偏时输出正 wz 向左修正。
+          double err = yaw_error_rad_;
+          if (std::abs(err) <= yaw_hold_cfg_.deadband_rad) {
+            err = 0.0;
+          } else {
+            err -= std::copysign(yaw_hold_cfg_.deadband_rad, err);
+          }
+          double wz = -(yaw_hold_cfg_.kp * err + yaw_hold_cfg_.kd * yaw_rate_world_);
+          wz = std::clamp(wz, -yaw_hold_cfg_.max_yaw_rate, yaw_hold_cfg_.max_yaw_rate);
+          requested[2] = wz;
+        }
       } else if (joy_fresh) {
         requested = {joy_data_.linear.x, joy_data_.linear.y, joy_data_.angular.z};
       }
@@ -693,6 +710,29 @@ void Super29Controller::Update() {
   if (-gravity_[2] < std::cos(max_tilt_rad_)) {
     Latch(Fault::PassiveDamping, "tilt limit reached");
     return;
+  }
+  // LT 直线行走偏航角 1 kHz 积分：将骨盆角速度投影到世界垂直向上轴 (-gravity_)，
+  // 消除前倾/侧倾耦合；仅在 Forward 阶段积分，进入 Forward 首拍自动清零锁定起跑朝向。
+  if (automatic_yaw_hold_) {
+    if (!yaw_hold_was_active_) {
+      yaw_error_rad_ = 0.0;
+      yaw_hold_was_active_ = true;
+    }
+    const double g_norm = std::sqrt(gravity_[0] * gravity_[0] + gravity_[1] * gravity_[1] +
+                                    gravity_[2] * gravity_[2]);
+    double yaw_rate = angular_velocity_[2];
+    if (g_norm > 1e-6) {
+      yaw_rate = -(gravity_[0] * angular_velocity_[0] + gravity_[1] * angular_velocity_[1] +
+                   gravity_[2] * angular_velocity_[2]) /
+                 g_norm;
+    }
+    yaw_rate_world_ = yaw_rate;
+    constexpr double kPi = 3.14159265358979323846;
+    yaw_error_rad_ = std::clamp(yaw_error_rad_ + yaw_rate * control_dt_, -kPi, kPi);
+  } else {
+    yaw_hold_was_active_ = false;
+    yaw_error_rad_ = 0.0;
+    yaw_rate_world_ = 0.0;
   }
   if (fault_ == Fault::None) {
     CollectInference(now);
