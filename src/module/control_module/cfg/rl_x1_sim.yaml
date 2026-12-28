@@ -324,9 +324,15 @@ controllers:
         - right_ankle_roll_joint
 
   super_29:
-    # V3-I @ 2500, offline validation only
-    active_model: "v3i_2p5k"
+    # V4-M2c @ 7500 (default) & V4-M2b @ 7500; switch active_model to test both
+    active_model: "v4_m2c_7p5k"
     models:
+      "v4_m2c_7p5k":
+        params_file: cfg/control_module/policy/super_29/v4_m2c_7p5k/params.yaml
+        policy_file: cfg/control_module/policy/super_29/v4_m2c_7p5k/super_29.onnx
+      "v4_m2b_7p5k":
+        params_file: cfg/control_module/policy/super_29/v4_m2b_7p5k/params.yaml
+        policy_file: cfg/control_module/policy/super_29/v4_m2b_7p5k/super_29.onnx
       "v3i_2p5k":
         params_file: cfg/control_module/policy/super_29/v3i_2p5k/params.yaml
         policy_file: cfg/control_module/policy/super_29/v3i_2p5k/super_29.onnx
