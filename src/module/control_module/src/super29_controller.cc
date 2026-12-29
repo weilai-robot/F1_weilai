@@ -311,6 +311,7 @@ void Super29Controller::RestartController() {
   history_.Reset();
   command_.fill(0.0);
   automatic_forward_.reset();
+  automatic_yaw_.reset();
   action_.fill(0.0f);
   tick_ = handover_tick_ = handover_steps_ = lumbar_limit_ticks_ = 0;
   started_ = has_previous_ = logged_imu_check_ = false;
@@ -460,8 +461,9 @@ void Super29Controller::QueueInference(Clock::time_point now) {
     joy_fresh = command_received_ != Clock::time_point{} &&
                 now - command_received_ <= command_timeout_;
     if (handover_tick_ >= handover_steps_) {
-      if (automatic_forward_) {
-        requested[0] = *automatic_forward_;
+      if (automatic_forward_ || automatic_yaw_) {
+        requested[0] = automatic_forward_.value_or(0.0);
+        requested[2] = automatic_yaw_.value_or(0.0);
         use_automatic_forward = true;
       } else if (joy_fresh) {
         requested = {joy_data_.linear.x, joy_data_.linear.y, joy_data_.angular.z};
@@ -473,11 +475,15 @@ void Super29Controller::QueueInference(Clock::time_point now) {
   }
   for (std::size_t i = 0; i < command_.size(); ++i) {
     // 摇杆控制严格保持 command_conf.min/max 限幅与 slew_per_second 不变；
-    // RT 定时行走的 vx 直接按 YAML 的 rt_walk_conf.forward_speed 与 accel_seconds 生效。
+    // RT 定时行走的 vx/wz 直接按 YAML 的 rt_walk_conf.forward_speed / yaw_rate 生效。
     const double lo =
-        (use_automatic_forward && i == 0) ? Super29RtWalk::kMinForwardSpeedMps : command_min_[i];
+        (use_automatic_forward && i == 0)
+            ? Super29RtWalk::kMinForwardSpeedMps
+            : ((use_automatic_forward && i == 2) ? Super29RtWalk::kMinYawRateRadS : command_min_[i]);
     const double hi =
-        (use_automatic_forward && i == 0) ? Super29RtWalk::kMaxForwardSpeedMps : command_max_[i];
+        (use_automatic_forward && i == 0)
+            ? Super29RtWalk::kMaxForwardSpeedMps
+            : ((use_automatic_forward && i == 2) ? Super29RtWalk::kMaxYawRateRadS : command_max_[i]);
     const double target = std::clamp(requested[i], lo, hi);
     if (use_automatic_forward && i == 0 && std::abs(target) > std::abs(command_[0]) &&
         (command_[0] == 0.0 || target * command_[0] >= 0.0)) {

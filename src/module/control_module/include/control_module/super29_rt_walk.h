@@ -43,15 +43,18 @@ class Super29RtWalk {
   // RT 定时行走允许在 YAML 中直接调节的速度与加速时间安全范围（对齐 f1_walk 策略训练范围，独立于摇杆限幅）。
   static constexpr double kMinForwardSpeedMps = -0.70;
   static constexpr double kMaxForwardSpeedMps = 1.10;
+  static constexpr double kMinYawRateRadS = -0.80;
+  static constexpr double kMaxYawRateRadS = 0.80;
   static constexpr double kMinAccelSeconds = 0.0;
   static constexpr double kMaxAccelSeconds = 2.0;
 
-  // RT 定时前进流程参数（支持由 YAML 配置，默认完成后保持在 super_29 主动平衡站立）。
+  // RT 定时前进/转向流程参数（支持由 YAML 配置，默认完成后保持在 super_29 主动平衡站立）。
   struct Config {
     double wait_seconds{5.0};
     double forward_seconds{5.0};
     double settle_seconds{8.0};
     double forward_speed_mps{0.60};
+    double yaw_rate_rad_s{0.0};  // RT 定时转向角速度 [rad/s]，范围 [-0.80, +0.80]（正=左转，负=右转）
     double accel_seconds{0.0};  // RT 起步加速到 forward_speed 的时长 [s]，范围 [0.0, 2.0]（0 为瞬时阶跃）
     bool auto_return_stand{false};
   };
@@ -97,6 +100,13 @@ class Super29RtWalk {
       return std::nullopt;
     }
     return phase_ == Phase::Forward ? config_.forward_speed_mps : 0.0;
+  }
+
+  std::optional<double> YawCommand() const {
+    if (!Active()) {
+      return std::nullopt;
+    }
+    return phase_ == Phase::Forward ? config_.yaw_rate_rad_s : 0.0;
   }
 
  private:

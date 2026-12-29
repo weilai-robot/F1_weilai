@@ -200,6 +200,9 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
           if (rt_node["forward_speed"]) {
             rt_cfg.forward_speed_mps = rt_node["forward_speed"].as<double>();
           }
+          if (rt_node["yaw_rate"]) {
+            rt_cfg.yaw_rate_rad_s = rt_node["yaw_rate"].as<double>();
+          }
           if (rt_node["accel_seconds"]) {
             rt_cfg.accel_seconds = rt_node["accel_seconds"].as<double>();
           }
@@ -213,19 +216,22 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
               std::isfinite(rt_cfg.forward_speed_mps) &&
               rt_cfg.forward_speed_mps >= Super29RtWalk::kMinForwardSpeedMps &&
               rt_cfg.forward_speed_mps <= Super29RtWalk::kMaxForwardSpeedMps &&
+              std::isfinite(rt_cfg.yaw_rate_rad_s) &&
+              rt_cfg.yaw_rate_rad_s >= Super29RtWalk::kMinYawRateRadS &&
+              rt_cfg.yaw_rate_rad_s <= Super29RtWalk::kMaxYawRateRadS &&
               std::isfinite(rt_cfg.accel_seconds) &&
               rt_cfg.accel_seconds >= Super29RtWalk::kMinAccelSeconds &&
               rt_cfg.accel_seconds <= Super29RtWalk::kMaxAccelSeconds)) {
           throw std::runtime_error(
-              "Invalid rt_walk_conf parameters (forward_speed [-0.70, 1.10] m/s, accel_seconds [0.0, 2.0] s)");
+              "Invalid rt_walk_conf parameters (forward_speed [-0.70, 1.10] m/s, yaw_rate [-0.80, 0.80] rad/s, accel_seconds [0.0, 2.0] s)");
         }
         rt_walk_.Configure(rt_cfg);
         rt_walk_controller_->SetAutomaticForwardAccelSeconds(rt_cfg.accel_seconds);
         AIMRT_INFO(
-            "super_29 RT walk configured: wait={:.1f}s, forward={:.1f}s @ {:.2f}m/s (accel={:.2f}s), "
+            "super_29 RT walk configured: wait={:.1f}s, forward={:.1f}s @ vx={:.2f}m/s, wz={:.2f}rad/s (accel={:.2f}s), "
             "settle={:.1f}s, auto_return_stand={}",
             rt_cfg.wait_seconds, rt_cfg.forward_seconds, rt_cfg.forward_speed_mps,
-            rt_cfg.accel_seconds, rt_cfg.settle_seconds,
+            rt_cfg.yaw_rate_rad_s, rt_cfg.accel_seconds, rt_cfg.settle_seconds,
             rt_cfg.auto_return_stand ? "true" : "false");
         subs_.push_back(core_.GetChannelHandle().GetSubscriber(cfg_node["rt_walk_trigger_topic"].as<std::string>()));
         ret &= aimrt::channel::Subscribe<std_msgs::msg::Float32>(subs_.back(),
@@ -356,6 +362,7 @@ bool ControlModule::MainLoop() {
           AIMRT_INFO("super_29: RT walk finished, holding super_29 zero-command stand");
         }
         rt_walk_controller_->SetAutomaticForward(rt_walk_.ForwardCommand());
+        rt_walk_controller_->SetAutomaticYaw(rt_walk_.YawCommand());
       }
 
       auto controller_names = state_machine_.GetCurrentControllerNames();
