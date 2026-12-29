@@ -1,6 +1,7 @@
 #include "control_module/super29_diagnostics.h"
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
@@ -92,10 +93,38 @@ void WriteRow(std::ostream& csv, std::size_t index, const Super29DiagnosticFrame
   csv << '\n';
 }
 
+std::string SanitizeToken(std::string_view text) {
+  std::string out;
+  out.reserve(text.size());
+  for (const unsigned char ch : text) {
+    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+        (ch >= '0' && ch <= '9') || ch == '.' || ch == '-' || ch == '_') {
+      out.push_back(static_cast<char>(ch));
+    } else {
+      out.push_back('_');
+    }
+  }
+  return out.empty() ? "default" : out;
+}
+
+std::string FormatCmdTag(const Super29DiagnosticFrame& frame) {
+  if (!frame.rt_active) {
+    return "joy";
+  }
+  const double vx = std::abs(frame.rt_vx) < 1e-6 ? 0.0 : frame.rt_vx;
+  const double wz = std::abs(frame.rt_wz) < 1e-6 ? 0.0 : frame.rt_wz;
+  char buf[48]{};
+  if (std::snprintf(buf, sizeof(buf), "vx%.2f_wz%.2f", vx, wz) <= 0) {
+    return "rt";
+  }
+  return buf;
+}
+
 }  // namespace
 
-Super29Diagnostics::Super29Diagnostics(const std::vector<std::string>& joint_names)
-    : joint_names_(joint_names), queue_(kQueueSize),
+Super29Diagnostics::Super29Diagnostics(const std::vector<std::string>& joint_names,
+                                       std::string model_name)
+    : joint_names_(joint_names), model_name_(SanitizeToken(model_name)), queue_(kQueueSize),
       worker_([this](std::stop_token stop) { Run(stop); }) {}
 
 Super29Diagnostics::~Super29Diagnostics() {
@@ -123,7 +152,7 @@ void Super29Diagnostics::Run(std::stop_token stop) {
   std::ofstream csv;
   std::ofstream bin;
   std::int64_t session = 0;
-  std::string session_stamp;
+  std::string session_stem;
   std::size_t index = 0;
   bool failed = false;
   auto last_write = Clock::now();
@@ -135,10 +164,10 @@ void Super29Diagnostics::Run(std::stop_token stop) {
     bin.close();
     if (!csv || !bin) {
       failed = true;
-      AIMRT_ERROR("super_29 diagnostics close failed for session {}", session_stamp);
+      AIMRT_ERROR("super_29 diagnostics close failed for session {}", session_stem);
     }
   };
-  const auto open = [&] {
+  const auto open = [&](const Super29DiagnosticFrame& first_frame) {
     std::error_code ec;
     fs::create_directories(bin_directory, ec);
     if (ec) {
@@ -146,18 +175,19 @@ void Super29Diagnostics::Run(std::stop_token stop) {
       return false;
     }
     if (index == 0) {
-      // 首次建档使用本地可读时间 YYYYMMDD_HHMMSS；若同一秒内重入已存在同名文件则自动加序号防覆盖。
-      const auto base_stamp = FormatSessionStamp(session);
-      session_stamp = base_stamp;
+      // 首次建档按 wyz_<model>_<cmd>_<YYYYMMDD_HHMMSS> 命名；同一秒内重入自动加序号防覆盖。
+      const auto base_stem =
+          "wyz_" + model_name_ + "_" + FormatCmdTag(first_frame) + "_" + FormatSessionStamp(session);
+      session_stem = base_stem;
       for (int suffix = 1;
-           fs::exists(directory / ("walk_diag_super29_" + session_stamp + ".csv"), ec) ||
-           fs::exists(bin_directory / ("tm_obs_input_super29_" + session_stamp + ".bin"), ec);
+           fs::exists(directory / (session_stem + ".csv"), ec) ||
+           fs::exists(bin_directory / (session_stem + ".bin"), ec);
            ++suffix) {
-        session_stamp = base_stamp + "_" + std::to_string(suffix);
+        session_stem = base_stem + "_" + std::to_string(suffix);
       }
     }
-    const auto csv_path = directory / ("walk_diag_super29_" + session_stamp + ".csv");
-    const auto bin_path = bin_directory / ("tm_obs_input_super29_" + session_stamp + ".bin");
+    const auto csv_path = directory / (session_stem + ".csv");
+    const auto bin_path = bin_directory / (session_stem + ".bin");
     const auto mode = index == 0 ? std::ios::trunc : std::ios::app;
     csv.open(csv_path, mode);
     bin.open(bin_path, mode | std::ios::binary);
@@ -190,14 +220,14 @@ void Super29Diagnostics::Run(std::stop_token stop) {
       if (frame.mode_start_ns != session) {
         close();
         session = frame.mode_start_ns;
-        session_stamp.clear();
+        session_stem.clear();
         index = 0;
         failed = false;
       }
       if (failed) {
         continue;
       }
-      if (!csv.is_open() && !open()) {
+      if (!csv.is_open() && !open(frame)) {
         failed = true;
         continue;
       }
@@ -206,7 +236,7 @@ void Super29Diagnostics::Run(std::stop_token stop) {
       WriteRow(csv, index, frame);
       if (!csv || !bin) {
         failed = true;
-        AIMRT_ERROR("super_29 diagnostics write failed for session {} at frame {}", session_stamp, index);
+        AIMRT_ERROR("super_29 diagnostics write failed for session {} at frame {}", session_stem, index);
         close();
         continue;
       }

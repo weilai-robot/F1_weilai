@@ -30,6 +30,10 @@ class Super29Controller final : public ControllerBase {
   void SetActuatorState(std::shared_ptr<const sensor_msgs::msg::JointState> state);
   void SetAutomaticForward(std::optional<double> forward) { automatic_forward_ = forward; }
   void SetAutomaticYaw(std::optional<double> yaw_rate) { automatic_yaw_ = yaw_rate; }
+  void SetRtWalkTargets(double forward_speed_mps, double yaw_rate_rad_s) {
+    rt_target_vx_ = forward_speed_mps;
+    rt_target_wz_ = yaw_rate_rad_s;
+  }
   void SetAutomaticForwardAccelSeconds(double accel_seconds) {
     rt_accel_seconds_ = accel_seconds;
   }
@@ -78,6 +82,8 @@ class Super29Controller final : public ControllerBase {
   std::array<double, 3> command_{}, command_min_{}, command_max_{}, command_slew_{};
   std::optional<double> automatic_forward_;
   std::optional<double> automatic_yaw_;
+  double rt_target_vx_{0.0};
+  double rt_target_wz_{0.0};
   double rt_accel_seconds_{0.0};  // RT 起步加速时长 [s]，范围 [0.0, 2.0]（<=0 表示无斜坡瞬时阶跃）
   Super29Observation history_;
   Super29Observation::Input input_{};

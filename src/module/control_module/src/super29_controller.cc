@@ -269,7 +269,7 @@ void Super29Controller::Init(const YAML::Node& cfg) {
     throw std::runtime_error("super_29: expected float32 obs[1,468] -> actions[1,29]");
   }
   try {
-    diagnostics_ = std::make_unique<Super29Diagnostics>(joint_names_);
+    diagnostics_ = std::make_unique<Super29Diagnostics>(joint_names_, active_model);
   } catch (const std::exception& error) {
     AIMRT_ERROR("super_29 cannot start diagnostics: {}", error.what());
   }
@@ -521,6 +521,9 @@ void Super29Controller::QueueInference(Clock::time_point now) {
     diag.elapsed_s = std::chrono::duration<double>(elapsed).count();
     diag.requested_frame = diagnostics_requested_frames_++;
     diag.joy_fresh = joy_fresh;
+    diag.rt_active = use_automatic_forward;
+    diag.rt_vx = rt_target_vx_;
+    diag.rt_wz = rt_target_wz_;
     diag.requested = requested;
     std::copy_n(input_.end() - 3, 3, diag.command.begin());
     diag.imu_quaternion = imu_quaternion_;

@@ -31,6 +31,8 @@ struct Super29DiagnosticFrame {
   double actuator_cmd_age_ms{}, actuator_state_age_ms{};
   bool inference_valid{};
   bool joy_fresh{};
+  bool rt_active{};
+  double rt_vx{}, rt_wz{};
   Super29Observation::Input input{};
   Triple requested{}, command{}, imu_gyro{}, imu_accel{}, gravity{}, angular_velocity{};
   std::array<double, 4> imu_quaternion{};
@@ -43,7 +45,8 @@ struct Super29DiagnosticFrame {
 
 class Super29Diagnostics {
  public:
-  explicit Super29Diagnostics(const std::vector<std::string>& joint_names);
+  explicit Super29Diagnostics(const std::vector<std::string>& joint_names,
+                              std::string model_name = "default");
   ~Super29Diagnostics();
 
   // The inference worker is the sole producer. Disk access is confined to Run().
@@ -54,6 +57,7 @@ class Super29Diagnostics {
 
   static constexpr std::size_t kQueueSize = 1024;
   std::vector<std::string> joint_names_;
+  std::string model_name_;
   std::vector<Super29DiagnosticFrame> queue_;
   std::atomic<std::size_t> read_{0}, write_{0};
   std::atomic<std::size_t> dropped_{0};

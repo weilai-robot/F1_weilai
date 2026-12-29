@@ -227,6 +227,7 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
         }
         rt_walk_.Configure(rt_cfg);
         rt_walk_controller_->SetAutomaticForwardAccelSeconds(rt_cfg.accel_seconds);
+        rt_walk_controller_->SetRtWalkTargets(rt_cfg.forward_speed_mps, rt_cfg.yaw_rate_rad_s);
         AIMRT_INFO(
             "super_29 RT walk configured: wait={:.1f}s, forward={:.1f}s @ vx={:.2f}m/s, wz={:.2f}rad/s (accel={:.2f}s), "
             "settle={:.1f}s, auto_return_stand={}",
