@@ -521,7 +521,7 @@ void Super29Controller::QueueInference(Clock::time_point now) {
     diag.elapsed_s = std::chrono::duration<double>(elapsed).count();
     diag.requested_frame = diagnostics_requested_frames_++;
     diag.joy_fresh = joy_fresh;
-    diag.rt_active = use_automatic_forward;
+    diag.rt_active = automatic_forward_.has_value() || automatic_yaw_.has_value();
     diag.rt_vx = rt_target_vx_;
     diag.rt_wz = rt_target_wz_;
     diag.requested = requested;
