@@ -324,9 +324,15 @@ controllers:
         - right_ankle_roll_joint
 
   super_29:
-    # V4-M2c @ 7500 (default) & V4-M2b @ 7500; switch active_model to test both
-    active_model: "v4_m2c_7p5k"
+    # V4-Nav @ 5000 (default: dual-delay + upright stop + full-range walk & omni-turn)
+    active_model: "v4_nav_5k"
     models:
+      "v4_nav_5k":
+        params_file: cfg/control_module/policy/super_29/v4_nav_5k/params.yaml
+        policy_file: cfg/control_module/policy/super_29/v4_nav_5k/super_29.onnx
+      "v4_m2d_7p5k":
+        params_file: cfg/control_module/policy/super_29/v4_m2d_7p5k/params.yaml
+        policy_file: cfg/control_module/policy/super_29/v4_m2d_7p5k/super_29.onnx
       "v4_m2c_7p5k":
         params_file: cfg/control_module/policy/super_29/v4_m2c_7p5k/params.yaml
         policy_file: cfg/control_module/policy/super_29/v4_m2c_7p5k/super_29.onnx
@@ -362,8 +368,8 @@ controllers:
       debounce_ms: 50
       return_vel_rad_s: 0.10
     command_conf:
-      # Forward commands only. Limits apply to requested velocity.
-      min: [0.0, 0.0, 0.0]
-      max: [0.40, 0.0, 0.0]
+      # Forward + yaw turning limits verified on V4-Nav@5k (vy/backward disabled).
+      min: [0.0, 0.0, -0.80]
+      max: [0.50, 0.0, 0.80]
       slew_per_second: [0.50, 0.30, 0.50]
       timeout_ms: 200
