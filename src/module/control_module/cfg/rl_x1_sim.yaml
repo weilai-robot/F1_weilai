@@ -326,8 +326,11 @@ controllers:
 
   super_29:
     # V4-Nav3c @ 7500 (default: 31/31 full pass, plumb 0-speed stand, symmetric knees & omni-turn)
-    active_model: "v4_nav3c_7p5k"
+    active_model: "v4_nav4b_5k"
     models:
+      "v4_nav4b_5k":
+        params_file: cfg/control_module/policy/super_29/v4_nav4b_5k/params.yaml
+        policy_file: cfg/control_module/policy/super_29/v4_nav4b_5k/super_29.onnx
       "v4_nav3c_7p5k":
         params_file: cfg/control_module/policy/super_29/v4_nav3c_7p5k/params.yaml
         policy_file: cfg/control_module/policy/super_29/v4_nav3c_7p5k/super_29.onnx
