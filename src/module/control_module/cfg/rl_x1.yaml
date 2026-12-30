@@ -46,11 +46,11 @@ robot_states:
     pre_states: [zero, stand_&_plan, keep_&_plan, walk_leg_&_plan, walk_leg, walk_leg_arm, super_29]
     controllers: [pd_zero, pd_stand]
 
-  # 行走模式1
+  # 行走模式1（hmj 临时联调：/walk_mode 直接拉起 super_29，与大脑 send_nav_goal_real.sh 无缝兼容）
   walk_leg:
     trigger_topic: /walk_mode
     pre_states: [stand_&_plan, walk_leg_&_plan, stand, walk_leg_arm]
-    controllers: [pd_zero, pd_stand, rl_walk_leg]
+    controllers: [super_29]
   # 行走模式2
   walk_leg_arm:
     trigger_topic: /walk_mode2
