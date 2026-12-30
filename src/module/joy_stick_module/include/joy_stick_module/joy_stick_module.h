@@ -26,6 +26,7 @@ struct TwistPub {
   aimrt::channel::PublisherRef pub;
   aimrt::channel::PublisherRef pub_limiter;
   std::shared_ptr<JoyVelLimiter> limiter;
+  bool was_active{false};
 };
 
 struct ServiceClient {
@@ -64,6 +65,7 @@ class JoyStickModule : public aimrt::ModuleBase {
   aimrt::channel::PublisherRef rt_trigger_pub_;
 
   uint32_t freq_{};
+  bool publish_only_when_active_{false};
 };
 
 }  // namespace xyber_x1_infer::joy_stick_module

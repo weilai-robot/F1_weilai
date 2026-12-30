@@ -30,6 +30,8 @@ bool JoyStickModule::Initialize(aimrt::CoreRef core) {
     if (!file_path.empty()) {
       YAML::Node cfg_node = YAML::LoadFile(file_path.data());
       freq_ = cfg_node["freq"].as<uint32_t>();
+      publish_only_when_active_ =
+          cfg_node["publish_only_when_active"] && cfg_node["publish_only_when_active"].as<bool>();
 
       // prepare executor
       executor_ = core_.GetExecutorManager().GetExecutor("joy_stick_pub_thread");
@@ -93,7 +95,7 @@ bool JoyStickModule::Initialize(aimrt::CoreRef core) {
         }
       }
     }
-    AIMRT_INFO("Init succeeded.");
+    AIMRT_INFO("Init succeeded (publish_only_when_active={}).", publish_only_when_active_);
     return true;
   } catch (const std::exception& e) {
     AIMRT_ERROR("Init failed, {}", e.what());
@@ -144,7 +146,7 @@ void JoyStickModule::MainLoop() {
       }
     }
 
-    for (const auto& twist_pub : twist_pubs_) {
+    for (auto& twist_pub : twist_pubs_) {
       bool ret = true;
       for (auto button : twist_pub.buttons) {
         if (button >= joy_data.buttons.size()) {
@@ -155,6 +157,13 @@ void JoyStickModule::MainLoop() {
       }
       for (const auto& [_, axis] : twist_pub.axis) {
         ret &= axis < joy_data.axis.size();
+      }
+      if (publish_only_when_active_) {
+        if (!ret && !twist_pub.was_active) {
+          // 使能键未按下且上一帧也未激活：静默不发零速，避免干扰外部导航速度指令
+          continue;
+        }
+        twist_pub.was_active = ret;
       }
 
       geometry_msgs::msg::Twist message;

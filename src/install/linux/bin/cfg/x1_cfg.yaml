@@ -28,11 +28,13 @@ aimrt:
       - type: local
       - type: ros2
     pub_topics_options: # 为 publish topic 选择后端
-      - topic_name: "/super_29_(rt_trigger|joy_vel)"
+      # 手柄速度指令与 RT 触发仅进程内走 local，不出 DDS（避免回环进 odom_bridge / 污染大脑 /cmd_vel_limiter）
+      - topic_name: "/(super_29_(rt_trigger|joy_vel)|cmd_vel|cmd_vel_limiter)"
         enable_backends: [local]
       - topic_name: "(.*)"
         enable_backends: [local, ros2]
     sub_topics_options: # 为 subscribe topic 选择后端
+      # 手柄专用高优先级速度通道与 RT 触发仅进程内 local；/cmd_vel_limiter 及全部模式话题同时接受本地手柄与外部 ROS2 大脑
       - topic_name: "/super_29_(rt_trigger|joy_vel)"
         enable_backends: [local]
       - topic_name: "(.*)"

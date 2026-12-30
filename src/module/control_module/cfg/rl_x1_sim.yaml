@@ -1,8 +1,9 @@
 control_frequecy: 1000
 use_sim_handles: True
 
-sub_joy_vel_name: /cmd_vel_limiter      # controller 接收的运动指令
-sub_super29_joy_vel_name: /super_29_joy_vel
+sub_joy_vel_name: /cmd_vel_limiter      # 外部大脑/Nav2 与通用行走速度指令
+sub_super29_joy_vel_name: /super_29_joy_vel  # 手柄专用高优先级速度通道（按住 LB 时覆盖 /cmd_vel_limiter）
+super29_joy_override_holdoff_ms: 500    # 松开 LB 后继续屏蔽外部速度指令的缓冲时长 [ms]
 rt_walk_trigger_topic: /super_29_rt_trigger
 # RT 定时行走参数（全部支持直接修改 YAML，无需重新编译；需重启程序生效）
 rt_walk_conf:

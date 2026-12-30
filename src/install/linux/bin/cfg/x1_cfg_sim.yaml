@@ -30,11 +30,13 @@ aimrt:
       - type: local
       - type: ros2
     pub_topics_options: # 为 publish topic 选择后端
-      - topic_name: "/super_29_(rt_trigger|joy_vel)"
+      - topic_name: "/(super_29_(rt_trigger|joy_vel)|cmd_vel|cmd_vel_limiter)"
         enable_backends: [local]
       - topic_name: "(.*)"
         enable_backends: [local, ros2]
     sub_topics_options: # 为 subscribe topic 选择后端
+      - topic_name: "/(idle_mode|zero_mode|stand_mode|walk_mode|walk_mode2|super_29_mode|keep_mode|plan_mode|cmd_vel_limiter)"
+        enable_backends: [local, ros2]
       - topic_name: "(.*)"
         enable_backends: [local]
   rpc: # rpc相关配置

@@ -105,13 +105,34 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
       if (super29_joy_topic && !super29) {
         throw std::runtime_error("sub_super29_joy_vel_name requires the super_29 controller");
       }
-      subs_.push_back(core_.GetChannelHandle().GetSubscriber(cfg_node["sub_joy_vel_name"].as<std::string>()));
-      bool ret = aimrt::channel::Subscribe<geometry_msgs::msg::Twist>(subs_.back(), 
-        [this, separate_super29_joy = static_cast<bool>(super29_joy_topic)](
+      if (cfg_node["super29_joy_override_holdoff_ms"]) {
+        const auto holdoff_ms = cfg_node["super29_joy_override_holdoff_ms"].as<int64_t>();
+        if (holdoff_ms < 0 || holdoff_ms > 5000) {
+          throw std::runtime_error("super29_joy_override_holdoff_ms must be in [0, 5000]");
+        }
+        super29_joy_override_holdoff_ns_ = holdoff_ms * 1'000'000LL;
+      }
+      const auto joy_vel_topic = cfg_node["sub_joy_vel_name"].as<std::string>();
+      subs_.push_back(core_.GetChannelHandle().GetSubscriber(joy_vel_topic));
+      bool ret = aimrt::channel::Subscribe<geometry_msgs::msg::Twist>(subs_.back(),
+        [this, separate_super29_joy = static_cast<bool>(super29_joy_topic), joy_vel_topic](
             const std::shared_ptr<const geometry_msgs::msg::Twist>& msg) {
+          const auto now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+              std::chrono::steady_clock::now().time_since_epoch()).count();
+          const bool joy_override =
+              separate_super29_joy &&
+              now_ns < super29_joy_override_until_ns_.load(std::memory_order_relaxed);
+          if (separate_super29_joy && !joy_override &&
+              super29_joy_override_active_.exchange(false, std::memory_order_relaxed)) {
+            AIMRT_INFO("super_29: joystick override released, accepting {}", joy_vel_topic);
+          }
           auto controller_names = state_machine_.GetCurrentControllerNames();
           for (const auto& name : controller_names) {
-            if (!separate_super29_joy || name != "super_29") {
+            if (name == "super_29") {
+              if (!joy_override) {
+                controller_map_[name]->SetCmdData(*msg);
+              }
+            } else {
               controller_map_[name]->SetCmdData(*msg);
             }
           }
@@ -119,7 +140,14 @@ bool ControlModule::Initialize(aimrt::CoreRef core) {
       if (super29_joy_topic) {
         subs_.push_back(core_.GetChannelHandle().GetSubscriber(super29_joy_topic.as<std::string>()));
         ret &= aimrt::channel::Subscribe<geometry_msgs::msg::Twist>(subs_.back(),
-            [super29](const std::shared_ptr<const geometry_msgs::msg::Twist>& msg) {
+            [this, super29, joy_vel_topic](const std::shared_ptr<const geometry_msgs::msg::Twist>& msg) {
+              const auto now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                  std::chrono::steady_clock::now().time_since_epoch()).count();
+              super29_joy_override_until_ns_.store(
+                  now_ns + super29_joy_override_holdoff_ns_, std::memory_order_relaxed);
+              if (!super29_joy_override_active_.exchange(true, std::memory_order_relaxed)) {
+                AIMRT_INFO("super_29: joystick override engaged (suppressing {})", joy_vel_topic);
+              }
               super29->SetCmdData(*msg);
             });
       }

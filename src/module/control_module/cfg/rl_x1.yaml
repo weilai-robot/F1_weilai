@@ -3,8 +3,9 @@ use_sim_handles: False
 rt_priority: 80        # rl_control_pub_thread 实时优先级 (SCHED_FIFO, 自 Humanoid_motion 移植)
 bind_cpu: 6            # rl_control_pub_thread 绑核（X1 实时优化机 isolcpus=4,5,6,7 内）
 
-sub_joy_vel_name: /cmd_vel_limiter      # controller 接收的运动指令
-sub_super29_joy_vel_name: /super_29_joy_vel
+sub_joy_vel_name: /cmd_vel_limiter      # 外部大脑/Nav2 与通用行走速度指令
+sub_super29_joy_vel_name: /super_29_joy_vel  # 手柄专用高优先级速度通道（按住 LB 时覆盖 /cmd_vel_limiter）
+super29_joy_override_holdoff_ms: 500    # 松开 LB 后继续屏蔽外部速度指令的缓冲时长 [ms]
 rt_walk_trigger_topic: /super_29_rt_trigger
 # RT 定时行走参数（全部支持现场直接修改 YAML，无需重新编译；需重启程序生效，启动日志会打印生效值）
 rt_walk_conf:

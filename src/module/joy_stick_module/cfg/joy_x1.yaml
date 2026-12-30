@@ -1,4 +1,5 @@
 freq: 20   # 数据发布频率，单位：Hz
+publish_only_when_active: true  # 仅按住使能键(LB)时发速度，松开补发1帧零速后静默，避免干扰大脑导航 /cmd_vel_limiter
 rt_walk_trigger_topic: /super_29_rt_trigger
 
 float_pubs:
@@ -27,6 +28,15 @@ float_pubs:
 #                 float64 y
 #                 float64 z
 twist_pubs:
+  # /super_29_joy_vel 放在 /cmd_vel 之前，确保按住 LB 瞬间先触发 super_29 手柄优先接管窗口
+  - topic_name: /super_29_joy_vel
+    buttons: [4]
+    axis:
+      linear-x: 1
+      linear-y: 0
+      angular-z: 3
+    # 全向摇杆输出保持 0 起点连续 [-1, 1]（已移除 forward_speed_range，避免前推起跳导致慢走/斜跑不对称）；
+    # 实际速度范围与加减速斜率统一由 super_29.command_conf 控制。
   - topic_name: /cmd_vel
     buttons: [4]
     axis:
@@ -36,11 +46,3 @@ twist_pubs:
     # 通用摇杆话题的 Twist 变化率限制。
     velocity_limit_lb: [-0.5, -0.3, -0.5]
     velocity_limit_ub: [0.5, 0.3, 0.5]
-  - topic_name: /super_29_joy_vel
-    buttons: [4]
-    axis:
-      linear-x: 1
-      linear-y: 0
-      angular-z: 3
-    # 全向摇杆输出保持 0 起点连续 [-1, 1]（已移除 forward_speed_range，避免前推起跳导致慢走/斜跑不对称）；
-    # 实际速度范围与加减速斜率统一由 super_29.command_conf 控制。

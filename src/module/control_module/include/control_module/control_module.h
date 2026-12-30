@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -62,6 +63,11 @@ class ControlModule : public aimrt::ModuleBase {
   Super29RtTrigger rt_trigger_;
   bool rt_requested_{};
   Super29RtWalk rt_walk_;
+  // 手柄与外部导航速度仲裁：手柄 /super_29_joy_vel 活跃时压制外部 /cmd_vel_limiter，
+  // 松开 LB 后维持 holdoff 窗口避免立刻切回旧导航指令。
+  std::atomic<int64_t> super29_joy_override_until_ns_{0};
+  std::atomic<bool> super29_joy_override_active_{false};
+  int64_t super29_joy_override_holdoff_ns_{500'000'000};
 };
 
 }  // namespace xyber_x1_infer::rl_control_module
