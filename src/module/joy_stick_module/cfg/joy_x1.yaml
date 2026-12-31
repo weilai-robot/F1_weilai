@@ -8,8 +8,6 @@ float_pubs:
     buttons: [1]
   - topic_name: /stand_mode
     buttons: [0]
-  - topic_name: /walk_mode
-    buttons: [2]
   - topic_name: /super_29_mode   # Y 从 stand 进入 29 关节摇杆行走
     buttons: [3]
   - topic_name: /keep_mode

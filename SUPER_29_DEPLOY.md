@@ -2,21 +2,15 @@
 
 `super_29` 的三套速度策略存放在 `src/module/control_module/policy/super_29/`。
 真机使用 `rl_x1.yaml`，仿真使用 `rl_x1_sim.yaml`。两份配置中的
-`controllers.super_29.active_model` 当前均为 `"8.2"`。
+`controllers.super_29.active_model` 当前均为 `"v4_nav4b_5k"`。
 
 | 配置值 | 策略子目录 | 训练实验 |
 |---|---|---|
-| `"7.3"` | `v7.3/` | `exp_sm_f1_7.3`（前向慢跑 `deploy_30k`，468D） |
-| `"4651"` | `v4651/` | `SL46-40k` + `R51-80k` 速度门控融合 (`super_29_4651.onnx`，切换带 `0.85–1.05 m/s`，468D) |
-| `"8.2"` | `v8.2/` | `exp_sm_f1_8.2`（全向高腾空慢跑 `deploy_25k`，468D） |
+| `"v4_nav4b_5k"` | `v4_nav4b_5k/` | V4-Nav4b@5k（默认） |
+| `"v4_m2c_7p5k"` | `v4_m2c_7p5k/` | V4-M2c@7.5k |
+| `"v4_m2b_7p5k"` | `v4_m2b_7p5k/` | V4-M2b@7.5k |
 
-每个目录中的 ONNX 模型和 `params.yaml` 配套使用。参数文件记录模型和原始权重的 SHA-256、
-训练关节顺序、默认姿态、逐关节动作缩放和 PD 参数。安装目录已有对应文件时，修改配置后重启生效。
-在训练仓库根目录运行下列命令，可以单独验证指定模型的 RT 部署仿真，保持两份配置的默认选项不变。
-
-```sh
-python tools/replay_f1_rt_deploy_sim.py --model 7.3 --forward-speed 0.60 --after-only --out czy/sm_exp/artifacts/exp_sm_f1_7/7.3/rt_tests
-```
+各模型目录包含 `params.yaml` 和 `super_29.onnx`。
 
 四项步态检查覆盖首步响应、拖尖、行走净空和停稳。请同时检查 CSV 中的 `cmd_vx` 与 `act_vx`，确认行走期间能持续跟速。
 
@@ -25,11 +19,11 @@ python tools/replay_f1_rt_deploy_sim.py --model 7.3 --forward-speed 0.60 --after
 - 按现有流程进入 `stand`，再按 **Y** 进入 `super_29`。控制器用零速度完成 200 ms 命令交接。
 - 按住 **LB** 启用摇杆。左杆前后、左右分别控制前进和侧移，右杆横向控制偏航。
 - 松开 **LB** 会开始减速至零。指令超过 200 ms 未更新时，控制器按同样的变化率减速。
-- 在 `stand` 下按一次 **RT**（右扳机）运行定时前进流程：零速等待 `rt_walk_conf.wait_seconds`，以 `forward_speed`（默认 0.60 m/s）前进 `forward_seconds`（默认 5 s），再零速停稳 `settle_seconds`（默认 8 s）后保持在 `super_29` 主动平衡站立。松开 RT 后才能再次触发。
-- **A** 返回站立，**Back** 进入保持，**Start** 切到 idle。**X** 对应原行走控制器。
+- 在 `stand` 下按一次 **RT**（右扳机）运行定时前进流程：零速等待 `rt_walk_conf.wait_seconds`，以 `forward_speed`前进 `forward_seconds`（默认 5 s），再零速停稳 `settle_seconds`（默认 8 s）后保持在 `super_29` 主动平衡站立。松开 RT 后才能再次触发。
+- **A** 返回站立，**Back** 进入保持，**Start** 切到 idle。**X** 不再绑定旧行走策略。
 
 绝对速度范围由 `rl_x1.yaml` 和 `rl_x1_sim.yaml` 的 `super_29.command_conf` 配置。
-前后速度为 −0.40 至 +0.60 m/s，侧移为 ±0.40 m/s，偏航为 ±0.60 rad/s。RT 定时流程使用 `rt_walk_conf` 的独立速度与时长配置。
+RT 定时流程使用 `rt_walk_conf` 的独立速度与时长配置。
 
 ## 模型接口和验证
 
